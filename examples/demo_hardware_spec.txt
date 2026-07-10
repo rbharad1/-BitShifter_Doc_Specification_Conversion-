@@ -1,0 +1,12 @@
+1 Architecture
+The DMA Controller transfers descriptor data to SRAM through the AXI interface.
+
+2 Register Map
+Register CTRL offset 0x1000 width 32 contains field ENABLE [0] access RW reset 0x0.
+Register STATUS offset 0x1004 width 32 contains field BUSY [0] access RO reset 0x0.
+
+3 Clocks and Resets
+core_clk runs at 250 MHz. reset_n is active low.
+
+4 Requirements
+REQ-DMA-1 The DMA Controller shall support burst transfers.

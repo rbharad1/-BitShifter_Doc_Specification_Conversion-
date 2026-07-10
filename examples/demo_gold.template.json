@@ -1,0 +1,25 @@
+{
+    "document_id": "replace-with-generated-document-id",
+    "sections": [
+        {
+            "title": "Architecture",
+            "level": 1
+        },
+        {
+            "title": "Register Map",
+            "level": 1
+        },
+        {
+            "title": "Clocks and Resets",
+            "level": 1
+        },
+        {
+            "title": "Requirements",
+            "level": 1
+        }
+    ],
+    "entities": [],
+    "relationships": [],
+    "requirements": [],
+    "diagram_edges": []
+}

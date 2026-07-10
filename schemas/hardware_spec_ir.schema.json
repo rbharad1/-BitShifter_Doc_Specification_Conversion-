@@ -1,0 +1,959 @@
+{
+  "$defs": {
+    "BoundingBox": {
+      "additionalProperties": false,
+      "description": "Source coordinate box for page-based formats.",
+      "properties": {
+        "x0": {
+          "title": "X0",
+          "type": "number"
+        },
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y0": {
+          "title": "Y0",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x0",
+        "y0",
+        "x1",
+        "y1"
+      ],
+      "title": "BoundingBox",
+      "type": "object"
+    },
+    "DiagramEdge": {
+      "additionalProperties": false,
+      "description": "Structured graph edge for deterministic Mermaid rendering.",
+      "properties": {
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "relation_type": {
+          "$ref": "#/$defs/RelationshipType"
+        },
+        "source_id": {
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "target_id": {
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "target_id",
+        "relation_type"
+      ],
+      "title": "DiagramEdge",
+      "type": "object"
+    },
+    "DiagramSpecification": {
+      "additionalProperties": false,
+      "description": "Structured diagram plan, intentionally separate from Mermaid syntax.",
+      "properties": {
+        "diagram_type": {
+          "$ref": "#/$defs/DiagramType"
+        },
+        "edges": {
+          "items": {
+            "$ref": "#/$defs/DiagramEdge"
+          },
+          "title": "Edges",
+          "type": "array"
+        },
+        "grouping": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Grouping",
+          "type": "object"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "node_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Node Ids",
+          "type": "array"
+        },
+        "source_relationship_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Source Relationship Ids",
+          "type": "array"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "diagram_type",
+        "title"
+      ],
+      "title": "DiagramSpecification",
+      "type": "object"
+    },
+    "DiagramType": {
+      "description": "Supported deterministic diagram types.",
+      "enum": [
+        "architecture",
+        "data_flow",
+        "dependency"
+      ],
+      "title": "DiagramType",
+      "type": "string"
+    },
+    "DocumentMetadata": {
+      "additionalProperties": false,
+      "description": "Metadata identifying the source document and parser.",
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "page_count": {
+          "minimum": 0,
+          "title": "Page Count",
+          "type": "integer"
+        },
+        "parser_version": {
+          "default": "1.0",
+          "minLength": 1,
+          "title": "Parser Version",
+          "type": "string"
+        },
+        "source_format": {
+          "enum": [
+            "pdf",
+            "docx",
+            "txt"
+          ],
+          "title": "Source Format",
+          "type": "string"
+        },
+        "source_hash": {
+          "minLength": 1,
+          "title": "Source Hash",
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "source_format",
+        "source_hash",
+        "page_count"
+      ],
+      "title": "DocumentMetadata",
+      "type": "object"
+    },
+    "EntityType": {
+      "description": "Allowed hardware entity types.",
+      "enum": [
+        "Chip",
+        "Subsystem",
+        "Module",
+        "Block",
+        "Interface",
+        "Port",
+        "Signal",
+        "Register",
+        "RegisterField",
+        "Memory",
+        "MemoryRegion",
+        "Clock",
+        "Reset",
+        "Interrupt",
+        "Parameter",
+        "Requirement",
+        "Constraint",
+        "StateMachine",
+        "State",
+        "DocumentSection",
+        "Unknown"
+      ],
+      "title": "EntityType",
+      "type": "string"
+    },
+    "HardwareConstraint": {
+      "additionalProperties": false,
+      "description": "Verified hardware constraint.",
+      "properties": {
+        "applies_to_entity_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Applies To Entity Ids",
+          "type": "array"
+        },
+        "constraint_type": {
+          "minLength": 1,
+          "title": "Constraint Type",
+          "type": "string"
+        },
+        "expression": {
+          "minLength": 1,
+          "title": "Expression",
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "normalized_value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Normalized Value"
+        },
+        "source_refs": {
+          "items": {
+            "$ref": "#/$defs/SourceReference"
+          },
+          "minItems": 1,
+          "title": "Source Refs",
+          "type": "array"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        },
+        "verification_status": {
+          "$ref": "#/$defs/VerificationStatus"
+        }
+      },
+      "required": [
+        "id",
+        "constraint_type",
+        "expression",
+        "source_refs",
+        "verification_status"
+      ],
+      "title": "HardwareConstraint",
+      "type": "object"
+    },
+    "HardwareEntity": {
+      "additionalProperties": false,
+      "description": "Verified hardware entity.",
+      "properties": {
+        "aliases": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "attributes": {
+          "additionalProperties": true,
+          "title": "Attributes",
+          "type": "object"
+        },
+        "canonical_name": {
+          "minLength": 1,
+          "title": "Canonical Name",
+          "type": "string"
+        },
+        "confidence": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Id"
+        },
+        "source_refs": {
+          "items": {
+            "$ref": "#/$defs/SourceReference"
+          },
+          "minItems": 1,
+          "title": "Source Refs",
+          "type": "array"
+        },
+        "type": {
+          "$ref": "#/$defs/EntityType"
+        },
+        "verification_status": {
+          "$ref": "#/$defs/VerificationStatus"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "name",
+        "canonical_name",
+        "source_refs",
+        "confidence",
+        "verification_status"
+      ],
+      "title": "HardwareEntity",
+      "type": "object"
+    },
+    "HardwareRelationship": {
+      "additionalProperties": false,
+      "description": "Verified relationship between two hardware entities.",
+      "properties": {
+        "attributes": {
+          "additionalProperties": true,
+          "title": "Attributes",
+          "type": "object"
+        },
+        "confidence": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "relation_type": {
+          "$ref": "#/$defs/RelationshipType"
+        },
+        "source_id": {
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "source_refs": {
+          "items": {
+            "$ref": "#/$defs/SourceReference"
+          },
+          "minItems": 1,
+          "title": "Source Refs",
+          "type": "array"
+        },
+        "target_id": {
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        },
+        "verification_status": {
+          "$ref": "#/$defs/VerificationStatus"
+        }
+      },
+      "required": [
+        "id",
+        "source_id",
+        "relation_type",
+        "target_id",
+        "source_refs",
+        "confidence",
+        "verification_status"
+      ],
+      "title": "HardwareRelationship",
+      "type": "object"
+    },
+    "HardwareRequirement": {
+      "additionalProperties": false,
+      "description": "Verified requirement extracted from source text.",
+      "properties": {
+        "applies_to_entity_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Applies To Entity Ids",
+          "type": "array"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "normative_strength": {
+          "$ref": "#/$defs/NormativeStrength"
+        },
+        "requirement_identifier": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Requirement Identifier"
+        },
+        "source_refs": {
+          "items": {
+            "$ref": "#/$defs/SourceReference"
+          },
+          "minItems": 1,
+          "title": "Source Refs",
+          "type": "array"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "verification_status": {
+          "$ref": "#/$defs/VerificationStatus"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "normative_strength",
+        "source_refs",
+        "verification_status"
+      ],
+      "title": "HardwareRequirement",
+      "type": "object"
+    },
+    "NormativeStrength": {
+      "description": "Recognized requirement language.",
+      "enum": [
+        "must",
+        "shall",
+        "should",
+        "may",
+        "unspecified"
+      ],
+      "title": "NormativeStrength",
+      "type": "string"
+    },
+    "ProcessingMetadata": {
+      "additionalProperties": false,
+      "description": "Pipeline metadata for observability and debugging.",
+      "properties": {
+        "failed_stages": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Failed Stages",
+          "type": "array"
+        },
+        "model_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Name"
+        },
+        "pipeline_version": {
+          "default": "0.1.0",
+          "minLength": 1,
+          "title": "Pipeline Version",
+          "type": "string"
+        },
+        "processing_time": {
+          "default": 0.0,
+          "minimum": 0.0,
+          "title": "Processing Time",
+          "type": "number"
+        },
+        "prompt_versions": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Prompt Versions",
+          "type": "object"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "title": "ProcessingMetadata",
+      "type": "object"
+    },
+    "RelationshipType": {
+      "description": "Allowed hardware relationship types.",
+      "enum": [
+        "contains",
+        "part_of",
+        "connects_to",
+        "uses_interface",
+        "depends_on",
+        "clocked_by",
+        "reset_by",
+        "reads_from",
+        "writes_to",
+        "transfers_to",
+        "sends_to",
+        "receives_from",
+        "controls",
+        "raises",
+        "implements",
+        "configured_by",
+        "mapped_to",
+        "transitions_to",
+        "requires"
+      ],
+      "title": "RelationshipType",
+      "type": "string"
+    },
+    "SectionNode": {
+      "additionalProperties": false,
+      "description": "Hierarchical section in the document AST and final IR.",
+      "properties": {
+        "child_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Child Ids",
+          "type": "array"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "level": {
+          "minimum": 0,
+          "title": "Level",
+          "type": "integer"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Id"
+        },
+        "section_type": {
+          "minLength": 1,
+          "title": "Section Type",
+          "type": "string"
+        },
+        "source_refs": {
+          "items": {
+            "$ref": "#/$defs/SourceReference"
+          },
+          "title": "Source Refs",
+          "type": "array"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Summary"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "level",
+        "section_type"
+      ],
+      "title": "SectionNode",
+      "type": "object"
+    },
+    "SourceReference": {
+      "additionalProperties": false,
+      "description": "Exact provenance for an extracted fact.",
+      "properties": {
+        "bounding_box": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BoundingBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "column_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Column Name"
+        },
+        "document_id": {
+          "minLength": 1,
+          "title": "Document Id",
+          "type": "string"
+        },
+        "evidence_text": {
+          "minLength": 1,
+          "title": "Evidence Text",
+          "type": "string"
+        },
+        "line_end": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Line End"
+        },
+        "line_start": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Line Start"
+        },
+        "page_number": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Page Number"
+        },
+        "paragraph_index": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paragraph Index"
+        },
+        "row_index": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Row Index"
+        },
+        "section_path": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Section Path",
+          "type": "array"
+        },
+        "source_hash": {
+          "minLength": 1,
+          "title": "Source Hash",
+          "type": "string"
+        },
+        "table_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Id"
+        }
+      },
+      "required": [
+        "document_id",
+        "evidence_text",
+        "source_hash"
+      ],
+      "title": "SourceReference",
+      "type": "object"
+    },
+    "ValidationIssue": {
+      "additionalProperties": false,
+      "description": "Validation issue emitted by deterministic or verification gates.",
+      "properties": {
+        "code": {
+          "minLength": 1,
+          "title": "Code",
+          "type": "string"
+        },
+        "entity_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Entity Ids",
+          "type": "array"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "message": {
+          "minLength": 1,
+          "title": "Message",
+          "type": "string"
+        },
+        "relationship_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Relationship Ids",
+          "type": "array"
+        },
+        "severity": {
+          "$ref": "#/$defs/ValidationSeverity"
+        },
+        "source_refs": {
+          "items": {
+            "$ref": "#/$defs/SourceReference"
+          },
+          "title": "Source Refs",
+          "type": "array"
+        },
+        "suggested_action": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Suggested Action"
+        }
+      },
+      "required": [
+        "id",
+        "severity",
+        "code",
+        "message"
+      ],
+      "title": "ValidationIssue",
+      "type": "object"
+    },
+    "ValidationSeverity": {
+      "description": "Validation issue severity.",
+      "enum": [
+        "INFO",
+        "WARNING",
+        "ERROR",
+        "CRITICAL"
+      ],
+      "title": "ValidationSeverity",
+      "type": "string"
+    },
+    "VerificationStatus": {
+      "description": "Allowed verification states for committed IR facts.",
+      "enum": [
+        "VERIFIED",
+        "INSUFFICIENT_EVIDENCE",
+        "CONFLICTING_EVIDENCE",
+        "UNRESOLVED_REFERENCE",
+        "VALIDATION_FAILED"
+      ],
+      "title": "VerificationStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Canonical Hardware Specification IR.",
+  "properties": {
+    "constraints": {
+      "items": {
+        "$ref": "#/$defs/HardwareConstraint"
+      },
+      "title": "Constraints",
+      "type": "array"
+    },
+    "diagrams": {
+      "items": {
+        "$ref": "#/$defs/DiagramSpecification"
+      },
+      "title": "Diagrams",
+      "type": "array"
+    },
+    "document": {
+      "$ref": "#/$defs/DocumentMetadata"
+    },
+    "entities": {
+      "items": {
+        "$ref": "#/$defs/HardwareEntity"
+      },
+      "title": "Entities",
+      "type": "array"
+    },
+    "processing_metadata": {
+      "$ref": "#/$defs/ProcessingMetadata"
+    },
+    "relationships": {
+      "items": {
+        "$ref": "#/$defs/HardwareRelationship"
+      },
+      "title": "Relationships",
+      "type": "array"
+    },
+    "requirements": {
+      "items": {
+        "$ref": "#/$defs/HardwareRequirement"
+      },
+      "title": "Requirements",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "sections": {
+      "items": {
+        "$ref": "#/$defs/SectionNode"
+      },
+      "title": "Sections",
+      "type": "array"
+    },
+    "validation_issues": {
+      "items": {
+        "$ref": "#/$defs/ValidationIssue"
+      },
+      "title": "Validation Issues",
+      "type": "array"
+    }
+  },
+  "required": [
+    "document"
+  ],
+  "title": "HardwareSpecIR",
+  "type": "object"
+}

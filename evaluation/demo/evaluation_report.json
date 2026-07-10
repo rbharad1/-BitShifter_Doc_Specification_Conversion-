@@ -1,0 +1,75 @@
+{
+  "run_id": "92f759c017c1456f9a89e4022efc346a",
+  "document_id": "doc-demo-hardware-spec-3e73f07e3300",
+  "created_at": "2026-07-10T15:42:56.989103Z",
+  "component_scores": {
+    "structure": {
+      "component": "structure",
+      "expected_count": 4,
+      "actual_count": 4,
+      "true_positive_count": 4,
+      "false_positives": [],
+      "false_negatives": [],
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "entities": {
+      "component": "entities",
+      "expected_count": 0,
+      "actual_count": 0,
+      "true_positive_count": 0,
+      "false_positives": [],
+      "false_negatives": [],
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "relationships": {
+      "component": "relationships",
+      "expected_count": 0,
+      "actual_count": 0,
+      "true_positive_count": 0,
+      "false_positives": [],
+      "false_negatives": [],
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "requirements": {
+      "component": "requirements",
+      "expected_count": 0,
+      "actual_count": 0,
+      "true_positive_count": 0,
+      "false_positives": [],
+      "false_negatives": [],
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "provenance": {
+      "component": "provenance",
+      "expected_count": 4,
+      "actual_count": 4,
+      "true_positive_count": 4,
+      "false_positives": [],
+      "false_negatives": [],
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "diagrams": {
+      "component": "diagrams",
+      "expected_count": 0,
+      "actual_count": 0,
+      "true_positive_count": 0,
+      "false_positives": [],
+      "false_negatives": [],
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    }
+  },
+  "overall_f1": 1.0,
+  "notes": []
+}

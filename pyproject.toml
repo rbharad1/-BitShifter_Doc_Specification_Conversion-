@@ -1,0 +1,73 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hardware-spec-compiler"
+version = "0.1.0"
+description = "Compiler-style conversion of hardware specifications into verified IR, Markdown, and Mermaid artifacts."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Proprietary" }
+authors = [{ name = "Hardware Spec Compiler Team" }]
+dependencies = [
+    "fastapi>=0.111",
+    "jinja2>=3.1",
+    "networkx>=3.3",
+    "pdfplumber>=0.11",
+    "pydantic>=2.8",
+    "pydantic-settings>=2.3",
+    "pymupdf>=1.24",
+    "python-docx>=1.1",
+    "python-multipart>=0.0.9",
+    "typer>=0.12",
+    "uvicorn[standard]>=0.30",
+]
+
+[project.optional-dependencies]
+dev = [
+    "black>=24.4",
+    "hypothesis>=6.108",
+    "httpx2>=0.28",
+    "mypy>=1.10",
+    "pre-commit>=3.7",
+    "pytest>=8.2",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.5",
+]
+
+[project.scripts]
+hwspec = "hardware_spec_compiler.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hardware_spec_compiler"]
+
+[tool.black]
+line-length = 100
+target-version = ["py311"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "N", "S", "C4", "SIM"]
+ignore = ["S101"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = ["hardware_spec_compiler"]
+
+[[tool.mypy.overrides]]
+module = ["docx", "fitz", "pdfplumber"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["numpy", "numpy.*"]
+follow_imports = "skip"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
