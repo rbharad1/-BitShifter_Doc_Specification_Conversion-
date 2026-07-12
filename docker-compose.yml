@@ -1,0 +1,45 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  backend:
+    build:
+      context: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      HSIE_RUNTIME_MODE: deterministic
+      HSIE_ARTIFACT_PERSISTENCE_ENABLED: "true"
+      HSIE_ARTIFACT_ROOT: /data/artifacts
+      HSIE_QUEUE_BACKEND: redis
+      HSIE_REDIS_URL: redis://redis:6379/0
+    volumes:
+      - ./backend_artifacts:/data/artifacts
+      - ./backend_metadata:/data/metadata
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      - redis
+
+  worker:
+    build:
+      context: ./backend
+    command: python -m rq worker hsie-jobs --url redis://redis:6379/0
+    depends_on:
+      - redis
+
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "8501:8501"
+    environment:
+      HSIE_API_URL: http://backend:8000
+    depends_on:
+      backend:
+        condition: service_healthy

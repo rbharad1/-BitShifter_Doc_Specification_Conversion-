@@ -1,0 +1,6 @@
+from __future__ import annotations
+
+HIR_SCHEMA_VERSION = "1.0.0"
+OUTPUT_SCHEMA_VERSION = "1.0.0"
+PARSER_PACK_VERSION = "1.0.0"
+RULE_PACK_VERSION = "1.0.0"

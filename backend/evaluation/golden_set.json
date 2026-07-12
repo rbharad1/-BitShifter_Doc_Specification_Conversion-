@@ -1,0 +1,24 @@
+{
+  "evaluation_version": "1.0.0",
+  "minimum_overall_score": 0.55,
+  "documents": [
+    {
+      "path": "../../Parsing Document/ds3231.pdf",
+      "expected": {
+        "min_register_entries": 1,
+        "min_signal_entries": 1,
+        "min_entities": 2,
+        "min_relationships": 1
+      }
+    },
+    {
+      "path": "../../Problem Statement/Problem Statement 3.pdf",
+      "expected": {
+        "min_register_entries": 0,
+        "min_signal_entries": 0,
+        "min_entities": 1,
+        "min_relationships": 0
+      }
+    }
+  ]
+}

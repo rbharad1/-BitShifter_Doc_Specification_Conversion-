@@ -1,0 +1,46 @@
+name: backend-ci
+
+on:
+  push:
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-ci.yml'
+  pull_request:
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-ci.yml'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Run tests
+        run: python -m pytest -q
+
+      - name: Validate DB migrations
+        run: python scripts/check_migrations.py
+
+      - name: Validate API contracts
+        run: python scripts/validate_api_contracts.py
+
+      - name: Validate frontend shell syntax
+        run: python -m py_compile ../frontend/app.py ../frontend/preflight.py ../frontend/run_frontend.py
+
+      - name: Run phase6 evaluation
+        run: python evaluate_phase6.py

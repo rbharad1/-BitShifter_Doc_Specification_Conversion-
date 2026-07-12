@@ -1,0 +1,211 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "run-backend",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"uvicorn",
+				"app.main:app",
+				"--app-dir",
+				"backend",
+				"--host",
+				"127.0.0.1",
+				"--port",
+				"8000"
+			],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "run-frontend",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"frontend\\run_frontend.py",
+				"--api-url",
+				"http://localhost:8000"
+			],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "run-full-stack",
+			"dependsOn": [
+				"run-backend",
+				"run-frontend"
+			],
+			"dependsOrder": "parallel",
+			"problemMatcher": []
+		},
+		{
+			"label": "install-frontend-deps",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"pip",
+				"install",
+				"-r",
+				"frontend\\requirements.txt"
+			],
+			"isBackground": false,
+			"group": "build"
+		},
+		{
+			"label": "phase17-focused-pytest",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"pytest",
+				"-q",
+				"backend\\tests\\test_metadata_store.py",
+				"backend\\tests\\test_db_migrations.py",
+				"backend\\tests\\test_api_smoke.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "phase17-system-pytest",
+			"type": "shell",
+			"command": "python.exe",
+			"args": [
+				"-m",
+				"pytest",
+				"-q",
+				"backend\\tests\\test_metadata_store.py",
+				"backend\\tests\\test_db_migrations.py",
+				"backend\\tests\\test_api_smoke.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "frontend-global-streamlit-check",
+			"type": "shell",
+			"command": "streamlit",
+			"args": [
+				"run",
+				"frontend\\app.py",
+				"--server.headless",
+				"true"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "full-backend-pytest-system",
+			"type": "shell",
+			"command": "python.exe",
+			"args": [
+				"-m",
+				"pytest",
+				"-q",
+				"backend\\tests"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "install-root-deps-via-proxy",
+			"type": "shell",
+			"command": "$env:http_proxy = 'http://proxy-dmz.intel.com:912'; $env:https_proxy = 'http://proxy-dmz.intel.com:912'; .\\.venv\\Scripts\\python.exe -m pip install -r requirements.txt",
+			"isBackground": false,
+			"group": "build"
+		},
+		{
+			"label": "full-backend-pytest-venv",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"pytest",
+				"-q",
+				"backend\\tests"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "frontend-launcher-venv-check",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"frontend\\run_frontend.py",
+				"--api-url",
+				"http://localhost:8000",
+				"--headless"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "hybrid-diagnostics-tests",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"pytest",
+				"-q",
+				"backend\\tests\\test_outputs.py",
+				"backend\\tests\\test_phase1_llm_adapter.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "install-copilot-cli-proxy",
+			"type": "shell",
+			"command": "$env:http_proxy='http://proxy-dmz.intel.com:912'; $env:https_proxy='http://proxy-dmz.intel.com:912'; npm install -g @github/copilot",
+			"isBackground": false,
+			"group": "build"
+		},
+		{
+			"label": "validate-copilot-cli-json",
+			"type": "shell",
+			"command": "$copilot = \"$env:APPDATA\\Code\\User\\globalStorage\\github.copilot-chat\\copilotCli\\copilot.bat\"; & $copilot chat --model gpt-5 --output json \"Return strict JSON: {\\\"ok\\\": true}\"",
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "llm-gateway-regression-tests",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"pytest",
+				"-q",
+				"backend\\tests\\test_phase1_llm_adapter.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "validate-copilot-model-auto",
+			"type": "shell",
+			"command": "$copilot = Join-Path $env:APPDATA 'Code\\User\\globalStorage\\github.copilot-chat\\copilotCli\\copilot.bat'; & $copilot --model auto -p 'Respond with JSON object: {\"ok\": true}' --allow-all-tools -s; Write-Host \"EXIT=$LASTEXITCODE\"",
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "quick-config-tests",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"pytest",
+				"-q",
+				"backend\\tests\\test_phase1_llm_adapter.py",
+				"backend\\tests\\test_outputs.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		}
+	]
+}
