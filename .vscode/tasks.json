@@ -206,6 +206,578 @@
 			],
 			"isBackground": false,
 			"group": "test"
+		},
+		{
+			"label": "health-check-runtime",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"$r=Invoke-WebRequest -Uri 'http://127.0.0.1:8000/health' -UseBasicParsing -TimeoutSec 5; Write-Output \"STATUS=$($r.StatusCode)\"; Write-Output $r.Content"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "outputs-path-runtime-check",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-c",
+				"import requests,time; t=time.time(); payload={'path':'Parsing Document/ds3231.pdf'}\ntry:\n r=requests.post('http://127.0.0.1:8000/documents/outputs-path', json=payload, timeout=130); print('STATUS', r.status_code, 'ELAPSED', round(time.time()-t,2)); print(r.text[:300])\nexcept Exception as e:\n print('ERR', type(e).__name__, str(e), 'ELAPSED', round(time.time()-t,2))"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "run-report-runtime-check",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-c",
+				"import requests,time,json; t=time.time(); payload={'path':'Parsing Document/ds3231.pdf'}\ntry:\n r=requests.post('http://127.0.0.1:8000/documents/run-report-path', json=payload, timeout=130); print('STATUS', r.status_code, 'ELAPSED', round(time.time()-t,2)); d=r.json(); print('CALL_COUNT', d.get('hybrid_observability',{}).get('call_count')); print('STATUS_COUNTS', d.get('hybrid_observability',{}).get('status_counts')); print('STAGE_ERRORS', d.get('hybrid_observability',{}).get('stage_errors'))\nexcept Exception as e:\n print('ERR', type(e).__name__, str(e), 'ELAPSED', round(time.time()-t,2))"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "outputs-path-probe-ps",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"$body = @{ path = 'Parsing Document/ds3231.pdf' } | ConvertTo-Json; $sw=[System.Diagnostics.Stopwatch]::StartNew(); try { $resp = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/documents/outputs-path' -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 130 -UseBasicParsing; $sw.Stop(); Write-Output \"STATUS=$($resp.StatusCode) ELAPSED=$([math]::Round($sw.Elapsed.TotalSeconds,2))\"; Write-Output $resp.Content.Substring(0, [Math]::Min(260, $resp.Content.Length)) } catch { $sw.Stop(); if ($_.Exception.Response) { $reader = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream()); $content = $reader.ReadToEnd(); Write-Output \"STATUS=$([int]$_.Exception.Response.StatusCode) ELAPSED=$([math]::Round($sw.Elapsed.TotalSeconds,2))\"; Write-Output $content.Substring(0, [Math]::Min(260, $content.Length)) } else { Write-Output \"ERR=$($_.Exception.Message) ELAPSED=$([math]::Round($sw.Elapsed.TotalSeconds,2))\" } }"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "run-report-probe-ps",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"$body = @{ path = 'Parsing Document/ds3231.pdf' } | ConvertTo-Json; $sw=[System.Diagnostics.Stopwatch]::StartNew(); try { $resp = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/documents/run-report-path' -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 130 -UseBasicParsing; $sw.Stop(); Write-Output \"STATUS=$($resp.StatusCode) ELAPSED=$([math]::Round($sw.Elapsed.TotalSeconds,2))\"; $json=$resp.Content | ConvertFrom-Json; Write-Output \"CALL_COUNT=$($json.hybrid_observability.call_count)\"; Write-Output \"STATUS_COUNTS=$($json.hybrid_observability.status_counts | ConvertTo-Json -Compress)\"; Write-Output \"STAGE_ERRORS=$($json.hybrid_observability.stage_errors | ConvertTo-Json -Compress)\" } catch { $sw.Stop(); if ($_.Exception.Response) { $reader = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream()); $content = $reader.ReadToEnd(); Write-Output \"STATUS=$([int]$_.Exception.Response.StatusCode) ELAPSED=$([math]::Round($sw.Elapsed.TotalSeconds,2))\"; Write-Output $content.Substring(0, [Math]::Min(260, $content.Length)) } else { Write-Output \"ERR=$($_.Exception.Message) ELAPSED=$([math]::Round($sw.Elapsed.TotalSeconds,2))\" } }"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "timeout-regression-tests",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"pytest",
+				"-q",
+				"backend\\tests\\test_phase1_llm_adapter.py",
+				"backend\\tests\\test_outputs.py",
+				"backend\\tests\\test_api_smoke.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "hybrid-live-diagnostics",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"$body = @{ path = 'Parsing Document/ds3231.pdf' } | ConvertTo-Json; $resp = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/documents/run-report-path' -Method Post -ContentType 'application/json' -Body $body -UseBasicParsing -TimeoutSec 130; $json = $resp.Content | ConvertFrom-Json; Write-Output ('CALL_COUNT=' + $json.hybrid_observability.call_count); Write-Output ('STATUS_COUNTS=' + ($json.hybrid_observability.status_counts | ConvertTo-Json -Compress)); Write-Output ('STAGE_ERRORS=' + ($json.hybrid_observability.stage_errors | ConvertTo-Json -Compress));"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "copilot-auth-network-check",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"$copilot = Join-Path $env:APPDATA 'Code\\User\\globalStorage\\github.copilot-chat\\copilotCli\\copilot.bat'; $env:HTTP_PROXY='http://proxy-dmz.intel.com:912'; $env:HTTPS_PROXY='http://proxy-dmz.intel.com:912'; $env:NO_PROXY='127.0.0.1,localhost'; & $copilot --model auto -p 'Respond with JSON object: {\"ok\": true}' --allow-all-tools -s 2>&1; Write-Output ('EXIT=' + $LASTEXITCODE);"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "github-proxy-reachability",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-c",
+				"import os,requests; os.environ['HTTP_PROXY']='http://proxy-dmz.intel.com:912'; os.environ['HTTPS_PROXY']='http://proxy-dmz.intel.com:912'; r=requests.get('https://api.github.com', timeout=20); print(r.status_code); print(r.text[:120])"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "live-hybrid-diagnostics",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_live_diag.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "copilot-cli-with-s",
+			"type": "shell",
+			"command": "copilot.bat",
+			"args": [
+				"--model",
+				"auto",
+				"--output-format",
+				"json",
+				"-p",
+				"Return JSON object only: {\"ok\": true}",
+				"--allow-all-tools",
+				"-s"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "copilot-cli-without-s",
+			"type": "shell",
+			"command": "copilot.bat",
+			"args": [
+				"--model",
+				"auto",
+				"--output-format",
+				"json",
+				"-p",
+				"Return JSON object only: {\"ok\": true}",
+				"--allow-all-tools"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "live-hybrid-diagnostics-after-fix",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_live_diag.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "health-check-post-timeout-fix",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-c",
+				"import requests; r=requests.get('http://127.0.0.1:8000/health', timeout=10); print(r.status_code); print(r.text)"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "health-check-post-timeout-fix-2",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-c",
+				"import requests; r=requests.get(\"http://127.0.0.1:8000/health\", timeout=10); print(r.status_code); print(r.text)"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "outputs-timing-check",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-c",
+				"import time,requests; t=time.time(); r=requests.post('http://127.0.0.1:8000/documents/outputs-path', json={'path':'Parsing Document/ds3231.pdf'}, timeout=60); dt=round(time.time()-t,2); print('HTTP', r.status_code, 'ELAPSED_S', dt); h=r.json().get('hybrid_observability', {}); print('STATUS_COUNTS', h.get('status_counts')); print('CALL_COUNT', h.get('call_count'))"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "outputs-timing-check-2",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_outputs_timing.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "outputs-timing-check-3",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_outputs_timing.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "outputs-timing-check-4",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_outputs_timing.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "final-regression-check",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"pytest",
+				"backend/tests/test_phase1_llm_adapter.py",
+				"backend/tests/test_outputs.py",
+				"backend/tests/test_api_smoke.py",
+				"-q"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "copilot-auth-network-diag",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_copilot_diag.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "copilot-proxy-auth-test",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_copilot_proxy_test.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "copilot-output-structure",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_copilot_structure.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "copilot-help",
+			"type": "shell",
+			"command": "cmd",
+			"args": [
+				"--help"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "copilot-fast-latency",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_copilot_fast.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "adapter-tests-after-parser",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"pytest",
+				"backend/tests/test_phase1_llm_adapter.py",
+				"backend/tests/test_outputs.py",
+				"-q"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "adapter-tests-final",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"pytest",
+				"backend/tests/test_phase1_llm_adapter.py",
+				"-q"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "hybrid-success-check",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_hybrid_success.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "breaker-success-aware-tests",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"pytest",
+				"backend/tests/test_phase1_llm_adapter.py",
+				"backend/tests/test_outputs.py",
+				"-q"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "breaker-success-aware-tests-2",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"pytest",
+				"backend/tests/test_phase1_llm_adapter.py",
+				"backend/tests/test_outputs.py",
+				"-q"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "hybrid-success-check-2",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_hybrid_success.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "effort-latency-test",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_effort_test.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "hybrid-success-check-3",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_hybrid_success.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "hybrid-final-verify",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_hybrid_success.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "full-regression-final",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"pytest",
+				"backend/tests/test_phase1_llm_adapter.py",
+				"backend/tests/test_outputs.py",
+				"backend/tests/test_api_smoke.py",
+				"backend/tests/test_metadata_store.py",
+				"-q"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "refinement-guardrail-tests",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"pytest",
+				"backend/tests/test_output_refinement.py",
+				"backend/tests/test_phase1_llm_adapter.py",
+				"backend/tests/test_outputs.py",
+				"-q"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "validation-check",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_validation_check.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "hybrid-toggle-tests",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"pytest",
+				"backend/tests/test_phase1_llm_adapter.py",
+				"backend/tests/test_outputs.py",
+				"backend/tests/test_api_smoke.py",
+				"-q"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "toggle-check",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_toggle_check.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "large-pdf-repro",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_large_repro.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "large-pdf-verify",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_large_repro.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "read-result",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-c",
+				"import os,time; [time.sleep(3) for _ in range(0)]; print(open('tmp_result.json').read()) if os.path.exists('tmp_result.json') else print('NOT_YET')"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "read-result-2",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_read.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "read-result-3",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_read.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "large-compile-clean",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_compile_only.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "read-final",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_read.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "health-ping",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-c",
+				"import requests; print(requests.get('http://127.0.0.1:8000/health', timeout=10).status_code)"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "large-compile-clean-2",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_compile_only.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "read-final-2",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_read.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "compile-only-timing",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_compile_path_only.py"
+			],
+			"isBackground": false,
+			"group": "test"
 		}
 	]
 }

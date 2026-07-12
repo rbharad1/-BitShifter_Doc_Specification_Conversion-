@@ -3,7 +3,8 @@ param(
     [switch]$Hybrid,
     [int]$BackendPort = 8000,
     [int]$FrontendPort = 8501,
-    [string]$BackendHost = '127.0.0.1'
+    [string]$BackendHost = '127.0.0.1',
+    [string]$ProxyUrl = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -62,8 +63,22 @@ if ($Hybrid) {
     $backendEnv['HSIE_LLM_STUB_MODE'] = 'false'
     $backendEnv['HSIE_FORCE_DETERMINISTIC'] = 'false'
     $backendEnv['HSIE_LLM_MODEL'] = 'auto'
+    $backendEnv['HSIE_LLM_TIMEOUT_SECONDS'] = '45'
+    $backendEnv['HSIE_LLM_MAX_RETRIES'] = '0'
     if (Test-Path $copilotBatch) {
         $backendEnv['HSIE_COPILOT_CLI_COMMAND'] = $copilotBatch
+    }
+
+    $resolvedProxy = $ProxyUrl
+    if (-not $resolvedProxy) {
+        $resolvedProxy = [Environment]::GetEnvironmentVariable('HTTPS_PROXY', 'Process')
+    }
+    if (-not $resolvedProxy) {
+        $resolvedProxy = [Environment]::GetEnvironmentVariable('HTTP_PROXY', 'Process')
+    }
+    if ($resolvedProxy) {
+        $backendEnv['HTTP_PROXY'] = $resolvedProxy
+        $backendEnv['HTTPS_PROXY'] = $resolvedProxy
     }
 }
 

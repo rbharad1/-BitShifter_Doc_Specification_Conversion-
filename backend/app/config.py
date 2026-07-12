@@ -57,6 +57,7 @@ class PipelineConfig:
     heading_font_delta: float = 1.25
     heading_word_limit: int = 18
     table_row_limit: int = 2000
+    pdf_table_max_pages: int = 60
     ignore_boilerplate_terms: tuple[str, ...] = (
         "copyright",
         "confidential",
@@ -88,8 +89,8 @@ class PipelineConfig:
     llm_provider: str = "copilot_cli"
     llm_provider_enabled: bool = False
     llm_model: str = "auto"
-    llm_timeout_seconds: int = 30
-    llm_max_retries: int = 2
+    llm_timeout_seconds: int = 8
+    llm_max_retries: int = 0
     llm_stub_mode: bool = True
     llm_copilot_cli_command: str = _default_copilot_cli_command()
     llm_force_deterministic: bool = False
@@ -143,8 +144,8 @@ def load_pipeline_config() -> PipelineConfig:
         llm_provider=os.getenv("HSIE_LLM_PROVIDER", "copilot_cli"),
         llm_provider_enabled=_env_bool("HSIE_LLM_PROVIDER_ENABLED", False),
         llm_model=os.getenv("HSIE_LLM_MODEL", "auto"),
-        llm_timeout_seconds=_env_int("HSIE_LLM_TIMEOUT_SECONDS", 30),
-        llm_max_retries=_env_int("HSIE_LLM_MAX_RETRIES", 2),
+        llm_timeout_seconds=_env_int("HSIE_LLM_TIMEOUT_SECONDS", 8),
+        llm_max_retries=_env_int("HSIE_LLM_MAX_RETRIES", 0),
         llm_stub_mode=_env_bool("HSIE_LLM_STUB_MODE", True),
         llm_copilot_cli_command=os.getenv("HSIE_COPILOT_CLI_COMMAND", _default_copilot_cli_command()),
         llm_force_deterministic=_env_bool("HSIE_FORCE_DETERMINISTIC", False),
@@ -153,6 +154,7 @@ def load_pipeline_config() -> PipelineConfig:
         llm_stage_relationship_enabled=_env_bool("HSIE_LLM_STAGE_RELATIONSHIP_ENABLED", True),
         llm_stage_validator_enabled=_env_bool("HSIE_LLM_STAGE_VALIDATOR_ENABLED", True),
         llm_stage_refinement_enabled=_env_bool("HSIE_LLM_STAGE_REFINEMENT_ENABLED", True),
+        pdf_table_max_pages=_env_int("HSIE_PDF_TABLE_MAX_PAGES", 60),
         max_upload_bytes=_env_int("HSIE_MAX_UPLOAD_BYTES", 20 * 1024 * 1024),
         artifact_persistence_enabled=_env_bool("HSIE_ARTIFACT_PERSISTENCE_ENABLED", True),
         artifact_root=os.getenv("HSIE_ARTIFACT_ROOT", "backend/artifacts"),

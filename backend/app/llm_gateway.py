@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from contextvars import ContextVar
 from datetime import datetime, timezone
 import json
+import os
 import subprocess
 from time import perf_counter
 from typing import Any
@@ -11,6 +13,89 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.config import PipelineConfig
 from app.prompt_registry import prompt_fingerprint
+
+
+# Request-scoped override that lets callers force deterministic mode for a single
+# compile (e.g., a UI toggle) without changing the process-wide configuration.
+_force_deterministic_var: ContextVar[bool] = ContextVar("hsie_force_deterministic", default=False)
+
+
+def set_force_deterministic(value: bool):
+    """Set the request-scoped deterministic override; returns a reset token."""
+    return _force_deterministic_var.set(bool(value))
+
+
+def reset_force_deterministic(token) -> None:
+    """Restore the previous deterministic override state."""
+    _force_deterministic_var.reset(token)
+
+
+WINDOWS_SAFE_PROMPT_LIMIT = 4000
+
+# Errors that indicate the provider is unavailable for the rest of the run,
+# so remaining stages should fail fast instead of repeating slow CLI calls.
+_HARD_DOWN_ERRORS = frozenset(
+    {
+        "copilot_cli_not_authenticated",
+        "copilot_cli_auth_validation_failed",
+        "copilot_cli_network_fetch_failed",
+        "copilot_cli_unavailable",
+        "copilot_cli_install_prompt",
+        "copilot_cli_empty_output",
+    }
+)
+# Timeouts trip the breaker only before any success is observed in the run:
+# once the provider is confirmed up, a single slow stage must not disable others.
+_SOFT_DOWN_ERRORS = frozenset({"copilot_cli_timeout"})
+
+
+class _ProviderCircuitBreaker:
+    """Process-level breaker shared across per-stage gateway instances."""
+
+    def __init__(self, cooldown_seconds: float = 60.0) -> None:
+        self._cooldown_seconds = cooldown_seconds
+        self._tripped_at: float | None = None
+        self._reason: str | None = None
+        self._confirmed_up: bool = False
+
+    def is_open(self) -> bool:
+        if self._tripped_at is None:
+            return False
+        if (perf_counter() - self._tripped_at) >= self._cooldown_seconds:
+            self._tripped_at = None
+            self._reason = None
+            return False
+        return True
+
+    @property
+    def reason(self) -> str | None:
+        return self._reason
+
+    @property
+    def confirmed_up(self) -> bool:
+        return self._confirmed_up
+
+    def record_success(self) -> None:
+        self._confirmed_up = True
+
+    def should_trip(self, error: str) -> bool:
+        if error in _HARD_DOWN_ERRORS:
+            return True
+        if error in _SOFT_DOWN_ERRORS and not self._confirmed_up:
+            return True
+        return False
+
+    def trip(self, reason: str) -> None:
+        self._tripped_at = perf_counter()
+        self._reason = reason
+
+    def reset(self) -> None:
+        self._tripped_at = None
+        self._reason = None
+        self._confirmed_up = False
+
+
+_PROVIDER_BREAKER = _ProviderCircuitBreaker()
 
 
 class LLMRequest(BaseModel):
@@ -109,11 +194,27 @@ class LLMGateway:
                 },
             )
 
+        if _PROVIDER_BREAKER.is_open():
+            return self._build_response(
+                request_id=request_id,
+                request=validated_request,
+                token_estimate=token_estimate,
+                start=start,
+                status="fallback",
+                attempts=0,
+                error=f"provider_circuit_open: {_PROVIDER_BREAKER.reason}",
+                result={
+                    "message": "Provider is temporarily unavailable, deterministic fallback used.",
+                    "metadata_echo": validated_request.metadata,
+                },
+            )
+
         attempts = max(1, self.config.llm_max_retries + 1)
         last_error: str | None = None
         for attempt in range(1, attempts + 1):
             try:
                 provider_response = self._call_copilot_cli(validated_request)
+                _PROVIDER_BREAKER.record_success()
                 return self._build_response(
                     request_id=request_id,
                     request=validated_request,
@@ -126,6 +227,9 @@ class LLMGateway:
                 )
             except Exception as exc:  # noqa: BLE001 - explicit fallback is required here.
                 last_error = str(exc)
+                if _PROVIDER_BREAKER.should_trip(last_error):
+                    _PROVIDER_BREAKER.trip(last_error)
+                    break
 
         return self._build_response(
             request_id=request_id,
@@ -145,40 +249,44 @@ class LLMGateway:
         if self.config.llm_provider != "copilot_cli":
             raise RuntimeError(f"Unsupported LLM provider: {self.config.llm_provider}")
 
+        prompt_text = self._prepare_prompt_for_cli(request.prompt)
         command = [
             self.config.llm_copilot_cli_command,
             "--model",
             self.config.llm_model,
-            "-p",
-            request.prompt,
-            "--allow-all-tools",
             "-s",
+            "--disable-builtin-mcps",
+            "--no-color",
+            "--no-custom-instructions",
+            "-p",
+            prompt_text,
+            "--allow-all-tools",
         ]
-        completed = subprocess.run(  # noqa: S603 - command is user-configured by design.
-            command,
-            capture_output=True,
-            text=True,
-            input="n\n",
-            timeout=self.config.llm_timeout_seconds,
-            check=False,
-        )
-        if completed.returncode != 0:
-            stderr = (completed.stderr or "").strip()
-            raise RuntimeError(f"copilot_cli_exit_{completed.returncode}: {stderr}")
-
+        try:
+            completed = self._run_cli_command(command)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("copilot_cli_timeout") from None
         raw_text = (completed.stdout or "").strip()
         stderr_text = (completed.stderr or "").strip()
         combined_text = "\n".join(part for part in [raw_text, stderr_text] if part).strip()
         if "No authentication information found" in combined_text:
             raise RuntimeError("copilot_cli_not_authenticated")
+        if "Authentication token found but could not be validated" in combined_text:
+            raise RuntimeError("copilot_cli_auth_validation_failed")
+        if "Failed to fetch OAuth user login" in combined_text:
+            raise RuntimeError("copilot_cli_network_fetch_failed")
         if "Cannot find GitHub Copilot CLI" in combined_text:
             raise RuntimeError("copilot_cli_unavailable")
         if "Install GitHub Copilot CLI?" in combined_text:
             raise RuntimeError("copilot_cli_install_prompt")
-        if not raw_text:
+        if completed.returncode != 0:
+            raise RuntimeError(f"copilot_cli_exit_{completed.returncode}: {stderr_text}")
+
+        output_text = raw_text or stderr_text
+        if not output_text:
             raise RuntimeError("copilot_cli_empty_output")
 
-        parsed_json = self._parse_json_output(raw_text)
+        parsed_json = self._extract_result_payload(output_text)
         if not isinstance(parsed_json, dict):
             raise RuntimeError("copilot_cli_invalid_json_object")
         result = parsed_json.get("result") if "result" in parsed_json else parsed_json
@@ -187,20 +295,107 @@ class LLMGateway:
 
         return LLMProviderResponse(result=result, raw_text=raw_text)
 
-    @staticmethod
-    def _parse_json_output(raw_text: str) -> Any:
+    def _run_cli_command(self, command: list[str]) -> subprocess.CompletedProcess[str]:
+        timeout = self.config.llm_timeout_seconds
+        popen_kwargs: dict[str, Any] = {
+            "stdin": subprocess.PIPE,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.PIPE,
+            "text": True,
+        }
+        if os.name == "nt":
+            # Start a new process group so the whole CLI/node tree can be killed on timeout.
+            popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+
+        process = subprocess.Popen(command, **popen_kwargs)  # noqa: S603 - command is user-configured by design.
         try:
-            return json.loads(raw_text)
+            stdout, stderr = process.communicate(input="n\n", timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self._terminate_process_tree(process)
+            # Drain pipes without blocking indefinitely after the tree is killed.
+            try:
+                stdout, stderr = process.communicate(timeout=2)
+            except subprocess.TimeoutExpired:
+                stdout, stderr = "", ""
+            raise subprocess.TimeoutExpired(command, timeout, output=stdout, stderr=stderr) from None
+
+        return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+    @staticmethod
+    def _terminate_process_tree(process: subprocess.Popen[str]) -> None:
+        if process.poll() is not None:
+            return
+        if os.name == "nt":
+            try:
+                subprocess.run(  # noqa: S603, S607 - fixed taskkill invocation for tree cleanup.
+                    ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                    capture_output=True,
+                    timeout=5,
+                    check=False,
+                )
+            except Exception:  # noqa: BLE001 - best-effort cleanup.
+                process.kill()
+        else:
+            process.kill()
+
+    @staticmethod
+    def _extract_result_payload(raw_text: str) -> Any:
+        # Primary path: silent CLI mode returns the model answer as plain text/JSON.
+        try:
+            return LLMGateway._loads_lenient(raw_text)
+        except RuntimeError:
+            pass
+        # Fallback path: JSONL streaming events; use the assistant.message content.
+        assistant_content: str | None = None
+        for line in raw_text.splitlines():
+            candidate = line.strip()
+            if not candidate:
+                continue
+            try:
+                event = json.loads(candidate)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(event, dict) and event.get("type") == "assistant.message":
+                content = (event.get("data") or {}).get("content")
+                if isinstance(content, str) and content.strip():
+                    assistant_content = content.strip()
+        if assistant_content is not None:
+            return LLMGateway._loads_lenient(assistant_content)
+        raise RuntimeError("copilot_cli_unparseable_json")
+
+    @staticmethod
+    def _loads_lenient(raw_text: str) -> Any:
+        text = raw_text.strip()
+        if text.startswith("```"):
+            lines = text.splitlines()
+            if lines and lines[0].startswith("```"):
+                lines = lines[1:]
+            if lines and lines[-1].strip().startswith("```"):
+                lines = lines[:-1]
+            text = "\n".join(lines).strip()
+        try:
+            return json.loads(text)
         except json.JSONDecodeError:
-            lines = [line.strip() for line in raw_text.splitlines() if line.strip()]
-            for line in reversed(lines):
-                try:
-                    return json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-            raise RuntimeError("copilot_cli_unparseable_json")
+            pass
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            try:
+                return json.loads(text[start : end + 1])
+            except json.JSONDecodeError:
+                pass
+        raise RuntimeError("copilot_cli_unparseable_json")
+
+    @staticmethod
+    def _prepare_prompt_for_cli(prompt: str) -> str:
+        if len(prompt) <= WINDOWS_SAFE_PROMPT_LIMIT:
+            return prompt
+        suffix = "\n\n[Prompt truncated to avoid Windows command length limits.]"
+        return prompt[: WINDOWS_SAFE_PROMPT_LIMIT - len(suffix)] + suffix
 
     def _should_stub(self) -> bool:
+        if _force_deterministic_var.get():
+            return True
         if self.config.llm_force_deterministic:
             return True
         if self.config.llm_stub_mode:

@@ -74,10 +74,48 @@ class DiscoveryEngine:
             return None, response.content.status, response.content.error
 
         try:
-            parsed = DiscoveryLLMResult.model_validate(response.content.result)
+            parsed = DiscoveryLLMResult.model_validate(self._coerce_discovery_payload(response.content.result))
         except ValidationError as exc:
             return None, "invalid_llm_payload", str(exc)
         return parsed, "success", None
+
+    @staticmethod
+    def _coerce_discovery_payload(raw: dict[str, Any]) -> dict[str, Any]:
+        def _as_str_list(value: Any) -> list[str]:
+            if value is None:
+                return []
+            if isinstance(value, str):
+                return [value] if value.strip() else []
+            if not isinstance(value, list):
+                value = [value]
+            items: list[str] = []
+            for entry in value:
+                if isinstance(entry, str):
+                    text = entry.strip()
+                elif isinstance(entry, dict):
+                    text = str(
+                        entry.get("name")
+                        or entry.get("canonical_name")
+                        or entry.get("title")
+                        or entry.get("value")
+                        or entry.get("module")
+                        or ""
+                    ).strip()
+                else:
+                    text = str(entry).strip()
+                if text:
+                    items.append(text)
+            return items
+
+        if not isinstance(raw, dict):
+            raw = {}
+        document_type = str(raw.get("document_type") or raw.get("type") or "specification").strip() or "specification"
+        return {
+            "document_type": document_type,
+            "important_modules": _as_str_list(raw.get("important_modules") or raw.get("modules")),
+            "relationships": _as_str_list(raw.get("relationships")),
+            "task_priority": _as_str_list(raw.get("task_priority") or raw.get("tasks")),
+        }
 
     @staticmethod
     def _build_discovery_prompt(hir: HardwareIR) -> str:

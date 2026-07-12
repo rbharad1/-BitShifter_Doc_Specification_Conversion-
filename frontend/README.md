@@ -45,6 +45,18 @@ To launch backend and frontend together with hybrid stages enabled:
 .\run_full_stack.ps1 -Hybrid
 ```
 
+If hybrid mode runs in a proxy-restricted environment, pass the proxy to the launcher so backend Copilot calls inherit it:
+
+```powershell
+.\run_full_stack.ps1 -Hybrid -ProxyUrl http://proxy-dmz.intel.com:912
+```
+
+You can quickly validate Copilot CLI network/auth readiness from the same shell:
+
+```powershell
+copilot.bat --model auto --output-format json -p "Return JSON object only: {\"ok\": true}" --allow-all-tools
+```
+
 Or from Git Bash / WSL:
 
 ```bash

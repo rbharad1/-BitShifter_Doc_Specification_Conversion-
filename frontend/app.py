@@ -88,7 +88,7 @@ def _compile_with_backend(api_url: str, uploaded_file) -> dict:
     response = post(
         f"{api_url.rstrip('/')}/documents/compile",
         files={"file": (uploaded_file.name, uploaded_file.getvalue(), uploaded_file.type or "application/octet-stream")},
-        timeout=120,
+        timeout=max(5, float(st.session_state.get("request_timeout_seconds", 45))),
     )
     response.raise_for_status()
     return response.json()
@@ -98,30 +98,87 @@ def _compile_path_with_backend(api_url: str, sample_path: Path) -> dict:
     response = post(
         f"{api_url.rstrip('/')}/documents/compile-path",
         json_body={"path": str(sample_path.relative_to(WORKSPACE_ROOT)).replace("\\", "/")},
-        timeout=120,
+        timeout=max(5, float(st.session_state.get("request_timeout_seconds", 45))),
     )
     response.raise_for_status()
     return response.json()
 
 
-def _outputs_with_backend(api_url: str, uploaded_file) -> dict:
+def _outputs_with_backend(api_url: str, uploaded_file, hybrid: bool = True) -> dict:
     response = post(
-        f"{api_url.rstrip('/')}/documents/outputs",
+        f"{api_url.rstrip('/')}/documents/outputs?hybrid={'true' if hybrid else 'false'}",
         files={"file": (uploaded_file.name, uploaded_file.getvalue(), uploaded_file.type or "application/octet-stream")},
-        timeout=120,
+        timeout=max(5, float(st.session_state.get("request_timeout_seconds", 45))),
     )
     response.raise_for_status()
     return response.json()
 
 
-def _outputs_path_with_backend(api_url: str, sample_path: Path) -> dict:
+def _outputs_path_with_backend(api_url: str, sample_path: Path, hybrid: bool = True) -> dict:
     response = post(
         f"{api_url.rstrip('/')}/documents/outputs-path",
-        json_body={"path": str(sample_path.relative_to(WORKSPACE_ROOT)).replace("\\", "/")},
-        timeout=120,
+        json_body={
+            "path": str(sample_path.relative_to(WORKSPACE_ROOT)).replace("\\", "/"),
+            "hybrid": bool(hybrid),
+        },
+        timeout=max(5, float(st.session_state.get("request_timeout_seconds", 45))),
     )
     response.raise_for_status()
     return response.json()
+
+
+def _render_backend_error(prefix: str, exc: RequestException) -> None:
+    message = str(exc)
+    st.error(f"{prefix}: {message}")
+    if "Read timed out" in message:
+        st.info(
+            "The backend call timed out before completion. "
+            "Try lowering hybrid latency by checking Copilot auth/network readiness, "
+            "or increase Request Timeout (s) in the sidebar for large documents."
+        )
+
+
+def _run_compile_with_progress(compile_fn, outputs_fn, source_label: str, hybrid: bool) -> None:
+    """Run compile + outputs with a staged progress bar and status panel."""
+    progress = st.progress(0, text="Starting...")
+    mode_label = "hybrid LLM enrichment" if hybrid else "deterministic only"
+    compile_error: RequestException | None = None
+    outputs_error: RequestException | None = None
+    with st.status(f"Processing {source_label} ({mode_label})...", expanded=True) as status:
+        try:
+            status.update(label="Step 1/2 — Compiling document (deterministic pipeline)...")
+            progress.progress(20, text="Compiling document...")
+            result = compile_fn()
+            st.session_state["last_result"] = result
+            st.session_state["last_outputs"] = None
+            st.session_state["last_source"] = source_label
+        except RequestException as exc:
+            progress.progress(100, text="Compile failed")
+            status.update(label="Compile failed", state="error")
+            st.session_state["last_result"] = None
+            st.session_state["last_outputs"] = None
+            compile_error = exc
+
+        if compile_error is None:
+            progress.progress(55, text=f"Compiled. Generating artifacts ({mode_label})...")
+            status.update(label=f"Step 2/2 — Generating artifacts ({mode_label})...")
+            try:
+                outputs = outputs_fn()
+                st.session_state["last_outputs"] = outputs
+                progress.progress(100, text="Complete")
+                status.update(label=f"Done — {source_label}", state="complete")
+            except RequestException as exc:
+                progress.progress(100, text="Artifact generation failed")
+                status.update(label="Compiled, but artifact generation failed", state="error")
+                outputs_error = exc
+
+    # Render errors outside the status box so the detail is always visible.
+    if compile_error is not None:
+        _render_backend_error("Compile failed", compile_error)
+    elif outputs_error is not None:
+        _render_backend_error("Generated outputs failed", outputs_error)
+
+
 
 
 def _auth_headers(api_key: str, bearer_token: str) -> dict[str, str]:
@@ -359,6 +416,27 @@ def main() -> None:
 
     api_url = st.sidebar.text_input("Backend API URL", value=os.environ.get("HSIE_API_URL", DEFAULT_API_URL))
     st.sidebar.caption("Point this to the FastAPI backend when it is running.")
+    timeout_default = int(os.environ.get("HSIE_FRONTEND_REQUEST_TIMEOUT_SECONDS", "180"))
+    request_timeout_seconds = st.sidebar.number_input(
+        "Request Timeout (s)",
+        min_value=5,
+        max_value=600,
+        value=max(5, timeout_default),
+        step=5,
+        help="Applied to compile and outputs requests.",
+    )
+    st.session_state["request_timeout_seconds"] = int(request_timeout_seconds)
+    hybrid_enabled = st.sidebar.toggle(
+        "Enable hybrid (LLM) enrichment",
+        value=bool(st.session_state.get("hybrid_enabled", True)),
+        help="Turn off for large documents to compile faster with deterministic-only output.",
+    )
+    st.session_state["hybrid_enabled"] = bool(hybrid_enabled)
+    st.sidebar.caption(
+        "Hybrid ON adds LLM stages (slower). Requires the backend to be launched in hybrid mode."
+        if hybrid_enabled
+        else "Hybrid OFF: deterministic-only, much faster for large files."
+    )
     app_mode = st.sidebar.radio("Console", options=["Compiler", "Operations"], horizontal=True)
     st.sidebar.markdown("### Backend Access")
     use_versioned_api = st.sidebar.toggle("Use protected /api/v1 endpoints", value=False)
@@ -607,33 +685,26 @@ def main() -> None:
             if not sample_path.exists():
                 st.error(f"Sample not found: {sample_path}")
             else:
-                try:
-                    result = _compile_path_with_backend(api_url, sample_path)
-                    outputs = _outputs_path_with_backend(api_url, sample_path)
-                    st.session_state["last_result"] = result
-                    st.session_state["last_outputs"] = outputs
-                    st.session_state["last_source"] = sample_label
-                    st.success(f"Compiled workspace sample: {sample_label}")
-                except RequestException as exc:
-                    st.session_state["last_result"] = None
-                    st.session_state["last_outputs"] = None
-                    st.error(f"Backend request failed: {exc}")
+                hybrid = bool(st.session_state.get("hybrid_enabled", True))
+                _run_compile_with_progress(
+                    compile_fn=lambda: _compile_path_with_backend(api_url, sample_path),
+                    outputs_fn=lambda: _outputs_path_with_backend(api_url, sample_path, hybrid),
+                    source_label=sample_label,
+                    hybrid=hybrid,
+                )
 
         if compile_clicked and uploaded_file is None:
             st.warning("Upload a document first.")
 
         if compile_clicked and uploaded_file is not None:
-            try:
-                result = _compile_with_backend(api_url, uploaded_file)
-                outputs = _outputs_with_backend(api_url, uploaded_file)
-                st.session_state["last_result"] = result
-                st.session_state["last_outputs"] = outputs
-                st.session_state["last_source"] = uploaded_file.name
-                st.success("Compilation complete.")
-            except RequestException as exc:
-                st.session_state["last_result"] = None
-                st.session_state["last_outputs"] = None
-                st.error(f"Backend request failed: {exc}")
+            hybrid = bool(st.session_state.get("hybrid_enabled", True))
+            _run_compile_with_progress(
+                compile_fn=lambda: _compile_with_backend(api_url, uploaded_file),
+                outputs_fn=lambda: _outputs_with_backend(api_url, uploaded_file, hybrid),
+                source_label=uploaded_file.name,
+                hybrid=hybrid,
+            )
+
 
     with col_right:
         st.markdown('<div class="subtle-card">', unsafe_allow_html=True)

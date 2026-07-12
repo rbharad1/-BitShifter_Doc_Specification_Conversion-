@@ -44,6 +44,8 @@ if [[ "$HYBRID_MODE" == "true" ]]; then
   HSIE_LLM_STUB_MODE=false \
   HSIE_FORCE_DETERMINISTIC=false \
   HSIE_LLM_MODEL=auto \
+  HSIE_LLM_TIMEOUT_SECONDS=45 \
+  HSIE_LLM_MAX_RETRIES=0 \
   "$PYTHON" -m uvicorn app.main:app --app-dir backend --host "$BACKEND_HOST" --port "$BACKEND_PORT" &
 else
   "$PYTHON" -m uvicorn app.main:app --app-dir backend --host "$BACKEND_HOST" --port "$BACKEND_PORT" &

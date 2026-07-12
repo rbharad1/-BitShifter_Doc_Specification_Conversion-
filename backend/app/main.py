@@ -9,7 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from pydantic import BaseModel
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 from app.api_contracts import (
@@ -52,6 +52,7 @@ from app.config import DEFAULT_CONFIG
 from app.job_queue import build_job_queue
 from app.metadata_store import MetadataStore
 
+from app.llm_gateway import reset_force_deterministic, set_force_deterministic
 from app.output.generators import OutputGenerator
 from app.pipeline.service import PipelineService
 from app.schemas import CompilationResult
@@ -84,6 +85,7 @@ ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt"}
 
 class CompilePathRequest(BaseModel):
     path: str
+    hybrid: bool | None = None
 
 
 class RetrievePathRequest(BaseModel):
@@ -282,7 +284,7 @@ def compile_document_from_path(request: CompilePathRequest) -> dict:
 
 @app.post("/api/v1/documents/outputs", response_model=OutputsResponse, responses=COMMON_ERROR_RESPONSES)
 @app.post("/documents/outputs", response_model=OutputsResponse, responses=COMMON_ERROR_RESPONSES)
-async def generate_outputs(file: UploadFile = File(...)) -> dict:
+async def generate_outputs(file: UploadFile = File(...), hybrid: bool = Query(default=True)) -> dict:
     if not file.filename:
         raise HTTPException(status_code=400, detail="Filename is required")
     _validate_filename_extension(file.filename)
@@ -291,7 +293,11 @@ async def generate_outputs(file: UploadFile = File(...)) -> dict:
         raise HTTPException(status_code=400, detail="File is empty")
     _validate_payload_size(payload)
     result = pipeline_service.compile(file.filename, payload)
-    outputs = output_generator.generate_all(result)
+    token = set_force_deterministic(not hybrid)
+    try:
+        outputs = output_generator.generate_all(result)
+    finally:
+        reset_force_deterministic(token)
     run_id = outputs.get("json", {}).get("run_metadata", {}).get("run_id", "")
     artifact_record = artifact_store.persist_outputs(run_id, file.filename, outputs)
     outputs["artifact_record"] = artifact_record
@@ -316,7 +322,12 @@ def generate_outputs_from_path(request: CompilePathRequest) -> dict:
     _validate_payload_size(payload)
 
     result = pipeline_service.compile(resolved_path.name, payload)
-    response = output_generator.generate_all(result)
+    force_deterministic = request.hybrid is not None and not request.hybrid
+    token = set_force_deterministic(force_deterministic)
+    try:
+        response = output_generator.generate_all(result)
+    finally:
+        reset_force_deterministic(token)
     run_id = response.get("json", {}).get("run_metadata", {}).get("run_id", "")
     artifact_record = artifact_store.persist_outputs(run_id, str(resolved_path), response)
     response["artifact_record"] = artifact_record

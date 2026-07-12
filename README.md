@@ -361,6 +361,18 @@ To start the full stack in hybrid mode from PowerShell:
 .\run_full_stack.ps1 -Hybrid
 ```
 
+If your environment requires an outbound proxy for GitHub/Copilot access, pass it explicitly:
+
+```powershell
+.\run_full_stack.ps1 -Hybrid -ProxyUrl http://proxy-dmz.intel.com:912
+```
+
+The hybrid provider path requires a valid Copilot CLI authentication context. If hybrid stages report auth/network fallback errors, validate from the same shell with:
+
+```powershell
+copilot.bat --model auto --output-format json -p "Return JSON object only: {\"ok\": true}" --allow-all-tools
+```
+
 To start the Bash launcher in hybrid mode:
 
 ```bash

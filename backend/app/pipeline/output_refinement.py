@@ -38,7 +38,27 @@ class OutputRefinementEngine:
         result_markdown = response.content.result.get("result_markdown") if isinstance(response.content.result, dict) else None
         if not isinstance(result_markdown, str) or not result_markdown.strip():
             return markdown, {"status": "invalid_llm_payload"}
+        if not self._is_safe_markdown_refinement(markdown, result_markdown):
+            return markdown, {"status": "rejected_degraded"}
         return result_markdown, {"status": "success"}
+
+    @staticmethod
+    def _is_safe_markdown_refinement(original: str, refined: str) -> bool:
+        # A refinement must preserve every level-2 section heading from the
+        # deterministic markdown; otherwise the model likely dropped content
+        # (e.g., returned a conversational reply) and we keep the source.
+        original_headings = {
+            line.strip() for line in original.splitlines() if line.strip().startswith("## ")
+        }
+        refined_headings = {
+            line.strip() for line in refined.splitlines() if line.strip().startswith("## ")
+        }
+        if original_headings and not original_headings.issubset(refined_headings):
+            return False
+        # Guard against drastic content loss even when headings are present.
+        if len(refined.strip()) < 0.5 * len(original.strip()):
+            return False
+        return True
 
     def refine_mermaid(self, mermaid_payload: dict[str, str], run_metadata: dict[str, Any] | None = None) -> tuple[dict[str, str], dict[str, Any]]:
         if self.config.hybrid_mode_enabled and self.config.llm_provider_enabled and not self.config.llm_stage_refinement_enabled:

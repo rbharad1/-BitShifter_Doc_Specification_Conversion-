@@ -13,6 +13,7 @@ except Exception:  # pragma: no cover - optional dependency at import time
     fitz = None
 
 from app.schemas import BlockKind, BoundingBox, DocumentMetadata, RawBlock, RawDocument, RawPage, SourceFormat
+from app.config import DEFAULT_CONFIG, PipelineConfig
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,9 @@ class ParsedDocument:
 
 
 class DocumentParser:
+    def __init__(self, config: "PipelineConfig | None" = None) -> None:
+        self.config = config or DEFAULT_CONFIG
+
     def parse(self, filename: str, payload: bytes) -> ParsedDocument:
         suffix = filename.lower().rsplit(".", 1)[-1] if "." in filename else "txt"
         if suffix == "pdf":
@@ -80,11 +84,20 @@ class DocumentParser:
                         )
 
                 if pdf_page is not None:
-                    try:
-                        tables = pdf_page.extract_tables() or []
-                    except Exception as exc:  # pragma: no cover - depends on PDF structure
+                    if page_index <= max(0, self.config.pdf_table_max_pages):
+                        try:
+                            tables = pdf_page.extract_tables() or []
+                        except Exception as exc:  # pragma: no cover - depends on PDF structure
+                            tables = []
+                            warnings.append(f"Page {page_index}: table extraction failed: {exc}")
+                    else:
                         tables = []
-                        warnings.append(f"Page {page_index}: table extraction failed: {exc}")
+                        if page_index == self.config.pdf_table_max_pages + 1:
+                            warnings.append(
+                                "Table extraction skipped beyond page "
+                                f"{self.config.pdf_table_max_pages} to keep large-document compile responsive "
+                                "(set HSIE_PDF_TABLE_MAX_PAGES to adjust)."
+                            )
                     for table_index, table in enumerate(tables, start=1):
                         normalized_rows = [[cell.strip() if isinstance(cell, str) else "" for cell in row] for row in table if row]
                         if normalized_rows:
