@@ -778,6 +778,36 @@
 			],
 			"isBackground": false,
 			"group": "test"
+		},
+		{
+			"label": "auth-diag",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_auth_diag.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "verify-hybrid-after-relaunch",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_verify_hybrid.py"
+			],
+			"isBackground": false,
+			"group": "test"
+		},
+		{
+			"label": "verify-hybrid-clean",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"tmp_verify_hybrid2.py"
+			],
+			"isBackground": false,
+			"group": "test"
 		}
 	]
 }

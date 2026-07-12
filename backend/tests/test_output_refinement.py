@@ -36,3 +36,18 @@ def test_accepts_refinement_that_preserves_sections() -> None:
         "## Entities\n\n- RTC module\n- Oscillator module\n"
     )
     assert OutputRefinementEngine._is_safe_markdown_refinement(DETERMINISTIC_MARKDOWN, refined) is True
+
+
+def test_mermaid_refinement_is_not_required_without_provider_call(monkeypatch) -> None:
+    engine = OutputRefinementEngine()
+
+    def fail_generate(request):  # pragma: no cover - must not be called
+        raise AssertionError("Mermaid refinement should not call the LLM provider")
+
+    monkeypatch.setattr(engine.llm_gateway, "generate", fail_generate)
+
+    mermaid_payload = {"architecture": "graph TD\nA-->B"}
+    refined, metadata = engine.refine_mermaid(mermaid_payload)
+
+    assert refined == mermaid_payload
+    assert metadata["status"] == "not_required"

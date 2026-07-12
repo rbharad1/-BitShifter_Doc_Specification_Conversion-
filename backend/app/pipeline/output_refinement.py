@@ -63,35 +63,10 @@ class OutputRefinementEngine:
     def refine_mermaid(self, mermaid_payload: dict[str, str], run_metadata: dict[str, Any] | None = None) -> tuple[dict[str, str], dict[str, Any]]:
         if self.config.hybrid_mode_enabled and self.config.llm_provider_enabled and not self.config.llm_stage_refinement_enabled:
             return mermaid_payload, {"status": "disabled"}
-        if not self._llm_enabled():
-            return mermaid_payload, {"status": "not_used"}
-
-        response = self.llm_gateway.generate(
-            LLMRequest(
-                stage_name="output_mermaid",
-                prompt=(
-                    "Normalize Mermaid diagram labels without changing structure. "
-                    "Return strict JSON with key result_mermaid object."
-                ),
-                prompt_version=prompt_version_for("output_mermaid"),
-                metadata={"diagram_keys": sorted(mermaid_payload.keys())},
-            )
-        )
-        if run_metadata is not None:
-            run_metadata.setdefault("llm_calls", []).append(response.record.model_dump())
-
-        if response.content.status != "success":
-            return mermaid_payload, {"status": response.content.status, "error": response.content.error}
-
-        result_mermaid = response.content.result.get("result_mermaid") if isinstance(response.content.result, dict) else None
-        if not isinstance(result_mermaid, dict):
-            return mermaid_payload, {"status": "invalid_llm_payload"}
-
-        normalized: dict[str, str] = {}
-        for key, value in mermaid_payload.items():
-            candidate = result_mermaid.get(key)
-            normalized[key] = candidate if isinstance(candidate, str) and candidate.strip() else value
-        return normalized, {"status": "success"}
+        return mermaid_payload, {
+            "status": "not_required",
+            "reason": "Deterministic Mermaid diagrams are already normalized and validation-safe.",
+        }
 
     def _llm_enabled(self) -> bool:
         return bool(self.config.llm_global_enabled and self.config.llm_stage_refinement_enabled)

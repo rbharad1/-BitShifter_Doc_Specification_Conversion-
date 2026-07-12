@@ -76,9 +76,22 @@ if ($Hybrid) {
     if (-not $resolvedProxy) {
         $resolvedProxy = [Environment]::GetEnvironmentVariable('HTTP_PROXY', 'Process')
     }
+    if (-not $resolvedProxy) {
+        # Default to the known corporate proxy so hybrid Copilot auth works even
+        # when -ProxyUrl is omitted. Override with -ProxyUrl or HTTPS_PROXY.
+        $resolvedProxy = $env:HSIE_DEFAULT_PROXY
+        if (-not $resolvedProxy) {
+            $resolvedProxy = 'http://proxy-dmz.intel.com:912'
+        }
+        Write-Host "No proxy specified; defaulting hybrid proxy to $resolvedProxy (override with -ProxyUrl)."
+    }
     if ($resolvedProxy) {
         $backendEnv['HTTP_PROXY'] = $resolvedProxy
         $backendEnv['HTTPS_PROXY'] = $resolvedProxy
+        Write-Host "Hybrid backend will use proxy: $resolvedProxy"
+    }
+    else {
+        Write-Warning "Hybrid mode enabled but no proxy resolved; Copilot CLI auth may fail (copilot_cli_auth_validation_failed)."
     }
 }
 
