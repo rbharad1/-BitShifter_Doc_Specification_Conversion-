@@ -68,7 +68,7 @@ dma_req | input | logic | 0 | DMA request
     assert "flowchart TD" in outputs["mermaid"]["architecture"]
     assert "graph LR" in outputs["mermaid"]["dependency"]
     assert "flowchart LR" in outputs["mermaid"]["data_flow"]
-    assert "graph TD" in outputs["mermaid"]["knowledge_graph"]
+    assert "flowchart TD" in outputs["mermaid"]["knowledge_graph"]
     assert "nodes" in outputs["knowledge_graph"]
     assert "edges" in outputs["knowledge_graph"]
     assert "document_type" in outputs["discovery"]

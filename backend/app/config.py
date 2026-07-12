@@ -126,6 +126,11 @@ class PipelineConfig:
     alerts_notification_severities: tuple[str, ...] = ("high", "medium")
     alerts_notification_cooldown_minutes: int = 60
     alerts_escalation_minutes: int = 120
+    pdf_ocr_fallback_enabled: bool = False
+    pdf_ocr_min_text_chars: int = 24
+    evaluation_require_split_balance: bool = True
+    evaluation_min_docs_per_split: int = 1
+    evaluation_min_formats_per_split: int = 1
 
     @property
     def hybrid_mode_enabled(self) -> bool:
@@ -182,6 +187,11 @@ def load_pipeline_config() -> PipelineConfig:
         alerts_notification_severities=_env_str_list("HSIE_ALERTS_NOTIFICATION_SEVERITIES", ("high", "medium")),
         alerts_notification_cooldown_minutes=_env_int("HSIE_ALERTS_NOTIFICATION_COOLDOWN_MINUTES", 60),
         alerts_escalation_minutes=_env_int("HSIE_ALERTS_ESCALATION_MINUTES", 120),
+        pdf_ocr_fallback_enabled=_env_bool("HSIE_PDF_OCR_FALLBACK_ENABLED", False),
+        pdf_ocr_min_text_chars=_env_int("HSIE_PDF_OCR_MIN_TEXT_CHARS", 24),
+        evaluation_require_split_balance=_env_bool("HSIE_EVAL_REQUIRE_SPLIT_BALANCE", True),
+        evaluation_min_docs_per_split=_env_int("HSIE_EVAL_MIN_DOCS_PER_SPLIT", 1),
+        evaluation_min_formats_per_split=_env_int("HSIE_EVAL_MIN_FORMATS_PER_SPLIT", 1),
     )
 
 

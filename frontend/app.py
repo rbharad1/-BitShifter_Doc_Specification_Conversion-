@@ -733,6 +733,30 @@ def main() -> None:
             st.subheader("Semantic Objects")
             st.json(result.get("semantic_objects", [])[:20], expanded=False)
 
+        st.subheader("Traceability View")
+        semantic_objects = result.get("semantic_objects", [])
+        hir_payload = result.get("hir", {})
+        relationships = hir_payload.get("relationships", []) if isinstance(hir_payload, dict) else []
+        rel_by_object: dict[str, int] = {}
+        for rel in relationships:
+            for object_id in rel.get("source_object_ids", []) or []:
+                rel_by_object[object_id] = rel_by_object.get(object_id, 0) + 1
+
+        trace_rows: list[dict[str, object]] = []
+        for item in semantic_objects[:60]:
+            section_path = item.get("section_path", [])
+            trace_rows.append(
+                {
+                    "object_id": item.get("id", ""),
+                    "kind": item.get("kind", ""),
+                    "page": item.get("page", 0),
+                    "section": " > ".join(str(part) for part in section_path) if isinstance(section_path, list) else "",
+                    "content_preview": str(item.get("content", ""))[:90],
+                    "linked_relationships": rel_by_object.get(str(item.get("id", "")), 0),
+                }
+            )
+        st.dataframe(trace_rows, use_container_width=True, hide_index=True)
+
         outputs = st.session_state.get("last_outputs")
         if outputs:
             st.subheader("Generated Artifacts")

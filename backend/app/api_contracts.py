@@ -184,6 +184,33 @@ class JobSubmitResponse(BaseModel):
     created_at: str
 
 
+class BatchOutputsPathResponse(BaseModel):
+    total_documents: int
+    completed_documents: int
+    failed_documents: int
+    outputs: list[dict[str, Any]] = Field(default_factory=list)
+    errors: list[dict[str, str]] = Field(default_factory=list)
+
+
+class BatchJobSubmitResponse(BaseModel):
+    batch_job_id: str
+    status: str
+    total_documents: int
+    created_at: str
+
+
+class BatchJobStatusResponse(BaseModel):
+    batch_job_id: str
+    status: str
+    total_documents: int
+    completed_documents: int
+    failed_documents: int
+    created_at: str
+    updated_at: str
+    outputs: list[dict[str, Any]] = Field(default_factory=list)
+    errors: list[dict[str, str]] = Field(default_factory=list)
+
+
 class JobStatusResponse(BaseModel):
     job_id: str
     job_type: str

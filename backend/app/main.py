@@ -6,6 +6,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from threading import Lock, Thread
 from uuid import uuid4
 
 from pydantic import BaseModel
@@ -24,6 +25,9 @@ from app.api_contracts import (
     AuditLogsResponse,
     ArtifactHistoryResponse,
     ArtifactLookupResponse,
+    BatchJobStatusResponse,
+    BatchJobSubmitResponse,
+    BatchOutputsPathResponse,
     JobHistoryResponse,
     JobStatusResponse,
     JobSubmitResponse,
@@ -104,6 +108,16 @@ class CleanupRequest(BaseModel):
     dry_run: bool = True
 
 
+class BatchCompilePathRequest(BaseModel):
+    paths: list[str]
+    hybrid: bool | None = None
+
+
+class BatchCompileAsyncPathRequest(BaseModel):
+    paths: list[str]
+    hybrid: bool | None = None
+
+
 COMMON_ERROR_RESPONSES = {
     400: {"model": ErrorResponse, "description": "Bad request"},
     404: {"model": ErrorResponse, "description": "Not found"},
@@ -112,6 +126,10 @@ COMMON_ERROR_RESPONSES = {
     401: {"model": ErrorResponse, "description": "Unauthorized"},
     403: {"model": ErrorResponse, "description": "Forbidden"},
 }
+
+
+_BATCH_JOBS: dict[str, dict] = {}
+_BATCH_LOCK = Lock()
 
 
 def _request_id_from(request: Request) -> str:
@@ -241,6 +259,62 @@ def _resolve_repository_path(path: str) -> Path:
     return resolved_path
 
 
+def _process_outputs_for_path(path: Path, hybrid: bool | None) -> dict:
+    payload = path.read_bytes()
+    if not payload:
+        raise HTTPException(status_code=400, detail=f"File is empty: {path}")
+    _validate_payload_size(payload)
+
+    result = pipeline_service.compile(path.name, payload)
+    force_deterministic = hybrid is not None and not hybrid
+    token = set_force_deterministic(force_deterministic)
+    try:
+        response = output_generator.generate_all(result)
+    finally:
+        reset_force_deterministic(token)
+
+    run_id = response.get("json", {}).get("run_metadata", {}).get("run_id", "")
+    artifact_record = artifact_store.persist_outputs(run_id, str(path), response)
+    response["artifact_record"] = artifact_record
+    metadata_store.upsert_run(
+        run_id=run_id,
+        source_path=str(path),
+        status="completed",
+        artifact_dir=artifact_record.get("artifact_dir"),
+        metadata_json=str(response.get("json", {}).get("run_metadata", {})),
+    )
+    response["source_path"] = str(path)
+    return response
+
+
+def _run_batch_job(batch_job_id: str, resolved_paths: list[Path], hybrid: bool | None) -> None:
+    for resolved_path in resolved_paths:
+        try:
+            output = _process_outputs_for_path(resolved_path, hybrid)
+            with _BATCH_LOCK:
+                job = _BATCH_JOBS.get(batch_job_id)
+                if job is None:
+                    return
+                job["outputs"].append(output)
+                job["completed_documents"] += 1
+                job["updated_at"] = datetime.now(timezone.utc).isoformat()
+        except Exception as exc:  # noqa: BLE001
+            with _BATCH_LOCK:
+                job = _BATCH_JOBS.get(batch_job_id)
+                if job is None:
+                    return
+                job["errors"].append({"path": str(resolved_path), "error": str(exc)})
+                job["failed_documents"] += 1
+                job["updated_at"] = datetime.now(timezone.utc).isoformat()
+
+    with _BATCH_LOCK:
+        job = _BATCH_JOBS.get(batch_job_id)
+        if job is None:
+            return
+        job["status"] = "completed"
+        job["updated_at"] = datetime.now(timezone.utc).isoformat()
+
+
 @app.get("/api/v1/health", response_model=HealthResponse)
 @app.get("/health", response_model=HealthResponse)
 def health() -> dict[str, str]:
@@ -340,6 +414,77 @@ def generate_outputs_from_path(request: CompilePathRequest) -> dict:
     )
     response["source_path"] = str(resolved_path)
     return response
+
+
+@app.post("/api/v1/documents/batch/outputs-path", response_model=BatchOutputsPathResponse, responses=COMMON_ERROR_RESPONSES)
+@app.post("/documents/batch/outputs-path", response_model=BatchOutputsPathResponse, responses=COMMON_ERROR_RESPONSES)
+def generate_batch_outputs_from_path(request: BatchCompilePathRequest) -> dict:
+    if not request.paths:
+        raise HTTPException(status_code=400, detail="At least one path is required")
+    if len(request.paths) > 25:
+        raise HTTPException(status_code=400, detail="Batch size exceeds limit (25)")
+
+    outputs: list[dict] = []
+    errors: list[dict[str, str]] = []
+    for raw_path in request.paths:
+        try:
+            resolved_path = _resolve_repository_path(raw_path)
+            outputs.append(_process_outputs_for_path(resolved_path, request.hybrid))
+        except Exception as exc:  # noqa: BLE001
+            errors.append({"path": str(raw_path), "error": str(exc)})
+
+    return {
+        "total_documents": len(request.paths),
+        "completed_documents": len(outputs),
+        "failed_documents": len(errors),
+        "outputs": outputs,
+        "errors": errors,
+    }
+
+
+@app.post("/api/v1/documents/jobs/batch-outputs-path", response_model=BatchJobSubmitResponse, responses=COMMON_ERROR_RESPONSES)
+@app.post("/documents/jobs/batch-outputs-path", response_model=BatchJobSubmitResponse, responses=COMMON_ERROR_RESPONSES)
+def submit_batch_outputs_job(request: BatchCompileAsyncPathRequest, http_request: Request) -> dict:
+    require_roles(http_request, {"operator", "admin"})
+    if not request.paths:
+        raise HTTPException(status_code=400, detail="At least one path is required")
+    if len(request.paths) > 25:
+        raise HTTPException(status_code=400, detail="Batch size exceeds limit (25)")
+
+    resolved_paths = [_resolve_repository_path(raw_path) for raw_path in request.paths]
+    batch_job_id = str(uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+    with _BATCH_LOCK:
+        _BATCH_JOBS[batch_job_id] = {
+            "batch_job_id": batch_job_id,
+            "status": "running",
+            "total_documents": len(resolved_paths),
+            "completed_documents": 0,
+            "failed_documents": 0,
+            "created_at": now,
+            "updated_at": now,
+            "outputs": [],
+            "errors": [],
+        }
+
+    Thread(target=_run_batch_job, args=(batch_job_id, resolved_paths, request.hybrid), daemon=True).start()
+    return {
+        "batch_job_id": batch_job_id,
+        "status": "running",
+        "total_documents": len(resolved_paths),
+        "created_at": now,
+    }
+
+
+@app.get("/api/v1/documents/jobs/batch-outputs-path/{batch_job_id}", response_model=BatchJobStatusResponse, responses=COMMON_ERROR_RESPONSES)
+@app.get("/documents/jobs/batch-outputs-path/{batch_job_id}", response_model=BatchJobStatusResponse, responses=COMMON_ERROR_RESPONSES)
+def get_batch_outputs_job_status(batch_job_id: str, http_request: Request) -> dict:
+    require_roles(http_request, {"operator", "admin"})
+    with _BATCH_LOCK:
+        job = _BATCH_JOBS.get(batch_job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail=f"Batch job not found: {batch_job_id}")
+        return dict(job)
 
 
 @app.post("/api/v1/documents/rerun-plan", response_model=RerunPlanResponse, responses=COMMON_ERROR_RESPONSES)

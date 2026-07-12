@@ -66,3 +66,9 @@ def test_phase6_golden_set_evaluation_gate() -> None:
     assert report["evaluated_documents"] >= 1
     assert report["status"] in {"pass", "fail"}
     assert "overall_score" in report
+    assert "evaluation_protocol" in report
+    assert "thresholds" in report["evaluation_protocol"]
+    assert "scorecards" in report
+    assert "split_summary" in report
+    assert "dev" in report["split_summary"]
+    assert "unseen" in report["split_summary"]

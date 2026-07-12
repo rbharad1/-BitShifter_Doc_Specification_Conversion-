@@ -1,0 +1,32 @@
+{
+    "manifest_version": "1.0.0",
+    "description": "Benchmark manifest for split and format coverage governance.",
+    "splits": {
+        "dev": [
+            {
+                "path": "../../Parsing Document/ds3231.pdf",
+                "format": "pdf",
+                "style_tags": [
+                    "datasheet",
+                    "table_heavy",
+                    "register_dense"
+                ]
+            }
+        ],
+        "unseen": [
+            {
+                "path": "../../Problem Statement/Problem Statement 3.pdf",
+                "format": "pdf",
+                "style_tags": [
+                    "problem_statement",
+                    "prose_heavy"
+                ]
+            }
+        ]
+    },
+    "governance": {
+        "min_docs_per_split": 1,
+        "min_formats_per_split": 1,
+        "require_split_balance": true
+    }
+}

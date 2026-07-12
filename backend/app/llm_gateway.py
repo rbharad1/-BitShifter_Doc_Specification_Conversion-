@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import json
 import os
 import subprocess
+import sys
 from time import perf_counter
 from typing import Any
 from uuid import uuid4
@@ -13,6 +14,39 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.config import PipelineConfig
 from app.prompt_registry import prompt_fingerprint
+
+
+def _build_subprocess_env() -> dict[str, str]:
+    """Return an environment that guarantees Windows system executables (in
+    particular ``powershell.exe``, which ``copilot.bat`` invokes internally)
+    are on ``PATH``. Some launchers hand child processes a sanitized PATH that
+    drops ``System32``; we always re-add the canonical directories here so the
+    Copilot CLI shim never fails with ``'powershell' is not recognized``.
+    """
+
+    env = os.environ.copy()
+    if sys.platform != "win32":
+        return env
+
+    system_root = env.get("SystemRoot") or env.get("SYSTEMROOT") or r"C:\Windows"
+    required_dirs = [
+        os.path.join(system_root, "System32"),
+        os.path.join(system_root, "System32", "WindowsPowerShell", "v1.0"),
+        os.path.join(system_root, "System32", "Wbem"),
+        system_root,
+    ]
+
+    path_value = env.get("PATH", "")
+    existing = [p for p in path_value.split(os.pathsep) if p]
+    existing_lower = {p.lower() for p in existing}
+    additions = [d for d in required_dirs if d and d.lower() not in existing_lower]
+    if additions:
+        env["PATH"] = os.pathsep.join(additions + existing)
+
+    if "PATHEXT" not in env:
+        env["PATHEXT"] = ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC"
+
+    return env
 
 
 # Request-scoped override that lets callers force deterministic mode for a single
@@ -302,6 +336,7 @@ class LLMGateway:
             "stdout": subprocess.PIPE,
             "stderr": subprocess.PIPE,
             "text": True,
+            "env": _build_subprocess_env(),
         }
         if os.name == "nt":
             # Start a new process group so the whole CLI/node tree can be killed on timeout.

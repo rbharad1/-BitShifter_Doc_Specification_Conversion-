@@ -1,8 +1,22 @@
 {
   "evaluation_version": "1.0.0",
+  "protocol": {
+    "methodology": "hsie-v2-multicriteria",
+    "thresholds": {
+      "accuracy_min": 0.45,
+      "readability_min": 0.50,
+      "visualization_min": 0.50,
+      "robustness_min": 0.60,
+      "overall_min": 0.55
+    }
+  },
   "minimum_overall_score": 0.55,
+  "require_split_balance": true,
+  "min_docs_per_split": 1,
+  "min_formats_per_split": 1,
   "documents": [
     {
+      "split": "dev",
       "path": "../../Parsing Document/ds3231.pdf",
       "expected": {
         "min_register_entries": 1,
@@ -12,6 +26,7 @@
       }
     },
     {
+      "split": "unseen",
       "path": "../../Problem Statement/Problem Statement 3.pdf",
       "expected": {
         "min_register_entries": 0,

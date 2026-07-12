@@ -12,6 +12,13 @@ try:
 except Exception:  # pragma: no cover - optional dependency at import time
     fitz = None
 
+try:
+    import pytesseract  # type: ignore
+    from PIL import Image
+except Exception:  # pragma: no cover - optional dependency at import time
+    pytesseract = None
+    Image = None
+
 from app.schemas import BlockKind, BoundingBox, DocumentMetadata, RawBlock, RawDocument, RawPage, SourceFormat
 from app.config import DEFAULT_CONFIG, PipelineConfig
 
@@ -83,6 +90,29 @@ class DocumentParser:
                             )
                         )
 
+                # Optional OCR fallback for scanned/very-low-text pages.
+                page_text_length = sum(len(block.text.strip()) for block in page_blocks if block.kind == BlockKind.text)
+                if (
+                    self.config.pdf_ocr_fallback_enabled
+                    and page_text_length < max(0, self.config.pdf_ocr_min_text_chars)
+                ):
+                    ocr_text = self._ocr_page(page)
+                    if ocr_text:
+                        page_blocks.append(
+                            RawBlock(
+                                id=f"p{page_index}_ocr",
+                                kind=BlockKind.text,
+                                page=page_index,
+                                text=ocr_text,
+                                bbox=BoundingBox(x0=0.0, y0=0.0, x1=float(page.rect.width), y1=float(page.rect.height)),
+                                metadata={"source": "ocr_fallback", "ocr": True},
+                            )
+                        )
+                    else:
+                        warnings.append(
+                            f"Page {page_index}: OCR fallback enabled but unavailable or produced no text."
+                        )
+
                 if pdf_page is not None:
                     if page_index <= max(0, self.config.pdf_table_max_pages):
                         try:
@@ -137,6 +167,17 @@ class DocumentParser:
             pages=pages,
             warnings=warnings,
         )
+
+    def _ocr_page(self, page: "fitz.Page") -> str:
+        if pytesseract is None or Image is None:
+            return ""
+        try:
+            pix = page.get_pixmap()
+            image = Image.open(io.BytesIO(pix.tobytes("png")))
+            text = str(pytesseract.image_to_string(image) or "")
+            return text.strip()
+        except Exception:  # pragma: no cover - environment/ocr dependent
+            return ""
 
     def _parse_docx(self, filename: str, payload: bytes) -> RawDocument:
         doc = DocxDocument(io.BytesIO(payload))

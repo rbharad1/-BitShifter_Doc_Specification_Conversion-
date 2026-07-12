@@ -6,19 +6,23 @@ This package contains the compiler pipeline for phases 0 through 16.
 
 - FastAPI API gateway
 - PDF, DOCX, and TXT parsers
+- Optional OCR fallback for low-text PDF pages
 - Raw document object model
 - Layout and structure analysis
 - Semantic object extraction
-- Rule engine for HIR assembly
+- Rule engine for HIR assembly with value/unit normalization
 - Hybrid runtime gateway with optional Copilot CLI provider
 - Discovery, worker, relationship resolver, validator, and refinement hybrid stages with deterministic fallback
 - Hybrid observability artifact and run report endpoint
 - Golden-set evaluation runner (`evaluate_phase6.py`)
+- Multi-criteria evaluation protocol and thresholds (`evaluation/EVALUATION_PROTOCOL.md`)
+- Dataset split/format governance checks (`evaluation/dataset_manifest.json`, `dataset_coverage` report)
 - API version aliases under `/api/v1/*`
 - Artifact persistence and lineage lookup endpoint
 - Upload type and size guardrails for production hardening
 - API key guard support for versioned routes
 - Async compile job queue endpoints (`/documents/jobs/*`)
+- Batch outputs endpoints (`/documents/batch/outputs-path`, `/documents/jobs/batch-outputs-path`)
 - Artifact run-history listing endpoint (`/documents/artifacts`)
 - JWT RBAC auth mode and token issuance endpoint
 - SQLite metadata store with run/job history endpoints

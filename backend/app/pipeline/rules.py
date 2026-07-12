@@ -4,6 +4,7 @@ from collections import Counter
 
 from app.config import DEFAULT_CONFIG
 from app.pipeline.entities import EntityDetector
+from app.pipeline.normalization import normalize_access, normalize_hex, normalize_signal_direction, normalize_timing_value
 from app.schemas import HardwareEntity, HardwareIR, HardwareRelationship, ObjectKind, RawDocument, RegisterEntry, SemanticObject, SignalEntry, TimingConstraint
 from app.versioning import HIR_SCHEMA_VERSION, OUTPUT_SCHEMA_VERSION, PARSER_PACK_VERSION, RULE_PACK_VERSION
 
@@ -85,15 +86,15 @@ class RuleEngine:
             entries.append(
                 RegisterEntry(
                     name=name,
-                    address=record.get("address"),
-                    offset=record.get("offset"),
-                    reset=record.get("reset"),
-                    access=record.get("access"),
+                    address=normalize_hex(record.get("address")),
+                    offset=normalize_hex(record.get("offset")),
+                    reset=normalize_hex(record.get("reset")) or record.get("reset"),
+                    access=normalize_access(record.get("access")),
                     description=record.get("description") or record.get("desc"),
                     provenance={
                         "source_object_ids": [semantic_object.id],
                         "page_span": [semantic_object.page, semantic_object.page],
-                        "extraction_method": "deterministic_table_parser",
+                        "extraction_method": "deterministic_table_parser+normalization",
                         "confidence": semantic_object.confidence,
                     },
                 )
@@ -113,15 +114,30 @@ class RuleEngine:
             entries.append(
                 TimingConstraint(
                     name=name,
-                    minimum=record.get("min") or record.get("minimum"),
-                    typical=record.get("typ") or record.get("typical"),
-                    maximum=record.get("max") or record.get("maximum"),
-                    units=record.get("units"),
+                    minimum=str(
+                        normalize_timing_value(record.get("min") or record.get("minimum"), record.get("units")).get("value")
+                        if normalize_timing_value(record.get("min") or record.get("minimum"), record.get("units")).get("value") is not None
+                        else (record.get("min") or record.get("minimum") or "")
+                    )
+                    or None,
+                    typical=str(
+                        normalize_timing_value(record.get("typ") or record.get("typical"), record.get("units")).get("value")
+                        if normalize_timing_value(record.get("typ") or record.get("typical"), record.get("units")).get("value") is not None
+                        else (record.get("typ") or record.get("typical") or "")
+                    )
+                    or None,
+                    maximum=str(
+                        normalize_timing_value(record.get("max") or record.get("maximum"), record.get("units")).get("value")
+                        if normalize_timing_value(record.get("max") or record.get("maximum"), record.get("units")).get("value") is not None
+                        else (record.get("max") or record.get("maximum") or "")
+                    )
+                    or None,
+                    units=(record.get("units") or "").strip().lower() or None,
                     description=record.get("description") or record.get("desc"),
                     provenance={
                         "source_object_ids": [semantic_object.id],
                         "page_span": [semantic_object.page, semantic_object.page],
-                        "extraction_method": "deterministic_timing_parser",
+                        "extraction_method": "deterministic_timing_parser+normalization",
                         "confidence": semantic_object.confidence,
                     },
                 )
@@ -141,14 +157,14 @@ class RuleEngine:
             entries.append(
                 SignalEntry(
                     name=name,
-                    direction=record.get("direction") or record.get("dir"),
+                    direction=normalize_signal_direction(record.get("direction") or record.get("dir")),
                     signal_type=record.get("type") or record.get("signal_type"),
-                    reset=record.get("reset"),
+                    reset=normalize_hex(record.get("reset")) or record.get("reset"),
                     description=record.get("description") or record.get("desc"),
                     provenance={
                         "source_object_ids": [semantic_object.id],
                         "page_span": [semantic_object.page, semantic_object.page],
-                        "extraction_method": "deterministic_signal_parser",
+                        "extraction_method": "deterministic_signal_parser+normalization",
                         "confidence": semantic_object.confidence,
                     },
                 )

@@ -104,11 +104,17 @@ class SemanticObjectExtractor:
 
     def _looks_like_register_table(self, block: RawBlock) -> bool:
         header_text = " ".join(cell.lower() for row in block.rows[:2] for cell in row)
-        return any(keyword in header_text for keyword in ["address", "offset", "reset", "access", "register", "bit"])
+        if "signal" in header_text and any(keyword in header_text for keyword in ["direction", "dir", "type", "width"]):
+            return False
+        # Require strongly register-specific cues to avoid false positives on signal tables.
+        return any(keyword in header_text for keyword in ["address", "offset", "register", "bit"])
 
     def _looks_like_timing_table(self, block: RawBlock) -> bool:
         header_text = " ".join(cell.lower() for row in block.rows[:2] for cell in row)
-        return any(keyword in header_text for keyword in ["min", "typ", "typical", "max", "ns", "cycle", "delay"])
+        tokens = set(re.findall(r"[a-z0-9_]+", header_text))
+        if "signal" in tokens and ("direction" in tokens or "dir" in tokens):
+            return False
+        return bool(tokens & {"min", "typ", "typical", "max", "ns", "cycle", "delay", "timing"})
 
     def _looks_like_signal_table(self, block: RawBlock) -> bool:
         header_text = " ".join(cell.lower() for row in block.rows[:2] for cell in row)

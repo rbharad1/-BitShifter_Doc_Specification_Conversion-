@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import logging
+import re
 from datetime import datetime, timezone
 from typing import Any
+from uuid import uuid4
 
 from app.output.contracts import OUTPUT_SCHEMA_VERSION, CanonicalOutputJSON
 from app.pipeline.discovery import DiscoveryEngine
@@ -17,6 +20,9 @@ from app.schemas import CompilationResult, StructureNode
 from app.versioning import HIR_SCHEMA_VERSION
 
 
+logger = logging.getLogger("hsie.output")
+
+
 class OutputGenerator:
     def __init__(self) -> None:
         self.discovery_engine = DiscoveryEngine()
@@ -30,14 +36,158 @@ class OutputGenerator:
 
     def generate_all(self, result: CompilationResult) -> dict[str, Any]:
         run_metadata = self._run_metadata_dict(result)
-        graph_payload = self.generate_graph_json(result)
-        discovery_payload = self.generate_discovery_summary(result, run_metadata=run_metadata)
-        worker_payload = self.generate_worker_summary(result, run_metadata=run_metadata)
-        relationship_resolution_payload = self.generate_relationship_resolution(result, run_metadata=run_metadata)
-        quality_validation_payload = self.generate_quality_validation(result)
-        validator_review_payload = self.generate_validator_review(result, quality_validation_payload, run_metadata=run_metadata)
-        rerun_plan_payload = self.generate_rerun_plan(result, quality_validation_payload)
-        rerun_execution_preview_payload = self.generate_rerun_execution_preview(result, rerun_plan_payload)
+        try:
+            graph_payload = self.generate_graph_json(result)
+            discovery_payload = self.generate_discovery_summary(result, run_metadata=run_metadata)
+            worker_payload = self.generate_worker_summary(result, run_metadata=run_metadata)
+            relationship_resolution_payload = self.generate_relationship_resolution(result, run_metadata=run_metadata)
+            quality_validation_payload = self.generate_quality_validation(result)
+            validator_review_payload = self.generate_validator_review(result, quality_validation_payload, run_metadata=run_metadata)
+            rerun_plan_payload = self.generate_rerun_plan(result, quality_validation_payload)
+            rerun_execution_preview_payload = self.generate_rerun_execution_preview(result, rerun_plan_payload)
+            markdown_payload = self.generate_markdown(result)
+            mermaid_payload = {
+                "architecture": self.generate_mermaid_architecture(result),
+                "dependency": self.generate_mermaid_dependency(result),
+                "data_flow": self.generate_mermaid_data_flow(result),
+                "knowledge_graph": self.generate_mermaid_knowledge_graph(result),
+            }
+
+            markdown_payload, markdown_refinement = self.output_refinement_engine.refine_markdown(markdown_payload, run_metadata=run_metadata)
+            mermaid_payload, mermaid_refinement = self.output_refinement_engine.refine_mermaid(mermaid_payload, run_metadata=run_metadata)
+            hybrid_observability = build_hybrid_observability(
+                run_metadata,
+                stage_statuses={
+                    "discovery": str(discovery_payload.get("llm_status", "unknown")),
+                    "worker": str(worker_payload.get("status", "unknown")),
+                    "relationship": str(relationship_resolution_payload.get("status", "unknown")),
+                    "validator": str(validator_review_payload.get("status", "unknown")),
+                    "refinement_markdown": str(markdown_refinement.get("status", "unknown")),
+                    "refinement_mermaid": str(mermaid_refinement.get("status", "unknown")),
+                },
+            )
+            json_payload = self.generate_json(
+                result,
+                discovery_summary=discovery_payload,
+                quality_validation=quality_validation_payload,
+                rerun_plan=rerun_plan_payload,
+                rerun_execution_preview=rerun_execution_preview_payload,
+                knowledge_graph=graph_payload,
+                worker_summary=worker_payload,
+                relationship_resolution=relationship_resolution_payload,
+                validator_review=validator_review_payload,
+                hybrid_observability=hybrid_observability,
+            )
+            self._sync_run_metadata(result, run_metadata)
+
+            return {
+                "json": json_payload,
+                "markdown": markdown_payload,
+                "mermaid": mermaid_payload,
+                "knowledge_graph": graph_payload,
+                "discovery": discovery_payload,
+                "worker_summary": worker_payload,
+                "relationship_resolution": relationship_resolution_payload,
+                "quality_validation": quality_validation_payload,
+                "validator_review": validator_review_payload,
+                "rerun_plan": rerun_plan_payload,
+                "rerun_execution_preview": rerun_execution_preview_payload,
+                "output_refinement": {
+                    "markdown": markdown_refinement,
+                    "mermaid": mermaid_refinement,
+                },
+                "hybrid_observability": hybrid_observability,
+                "validation_report": self.generate_validation_report(json_payload, markdown_payload, mermaid_payload),
+            }
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("artifact_generation_degraded", extra={"error": str(exc)})
+            fallback = self._build_degraded_outputs(result, run_metadata, str(exc))
+            self._sync_run_metadata(result, run_metadata)
+            return fallback
+
+    def _build_degraded_outputs(self, result: CompilationResult, run_metadata: dict[str, Any], error: str) -> dict[str, Any]:
+        safe_run_metadata = self._normalize_run_metadata(run_metadata)
+        compiler_metadata = result.hir.compiler_metadata or {
+            "hir_schema_version": HIR_SCHEMA_VERSION,
+            "output_schema_version": OUTPUT_SCHEMA_VERSION,
+            "parser_pack_version": "1.0.0",
+            "rule_pack_version": "1.0.0",
+        }
+        metadata = result.hir.document_metadata.model_dump(mode="json")
+
+        json_payload = CanonicalOutputJSON.model_validate(
+            {
+                "hir_version": compiler_metadata.get("hir_schema_version", HIR_SCHEMA_VERSION),
+                "output_schema_version": OUTPUT_SCHEMA_VERSION,
+                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "compiler_metadata": compiler_metadata,
+                "run_metadata": safe_run_metadata,
+                "source_metadata": metadata,
+                "statistics": result.hir.statistics,
+                "structure": [node.model_dump(mode="json") for node in result.hir.structure],
+                "objects": [obj.model_dump(mode="json") for obj in result.hir.objects],
+                "register_entries": [entry.model_dump(mode="json") for entry in result.hir.register_entries],
+                "timing_constraints": [entry.model_dump(mode="json") for entry in result.hir.timing_constraints],
+                "signal_entries": [entry.model_dump(mode="json") for entry in result.hir.signal_entries],
+                "entities": [entry.model_dump(mode="json") for entry in result.hir.entities],
+                "relationships": [entry.model_dump(mode="json") for entry in result.hir.relationships],
+                "hardware_knowledge_graph": {
+                    "graph_version": "1.0.0",
+                    "node_count": 0,
+                    "edge_count": 0,
+                    "nodes": [],
+                    "edges": [],
+                },
+                "discovery_summary": {"status": "fallback", "error": error},
+                "worker_summary": {"status": "fallback", "error": error, "modules": []},
+                "relationship_resolution": {"status": "fallback", "error": error, "resolved_relationships": []},
+                "quality_validation": {
+                    "validation_version": "1.0.0",
+                    "status": "degraded",
+                    "confidence_score": 0.0,
+                    "issue_count": 0,
+                    "severity_counts": {},
+                    "issues": [],
+                    "rerun_candidates": [],
+                },
+                "validator_review": {
+                    "validator_agent_version": "1.0.0",
+                    "status": "fallback",
+                    "error": error,
+                    "review": {
+                        "verdict": "fallback",
+                        "summary": "Artifact generation degraded due to an internal stage error.",
+                        "high_priority_actions": [],
+                    },
+                },
+                "hybrid_observability": build_hybrid_observability(
+                    safe_run_metadata,
+                    stage_statuses={
+                        "discovery": "fallback",
+                        "worker": "fallback",
+                        "relationship": "fallback",
+                        "validator": "fallback",
+                        "refinement_markdown": "not_used",
+                        "refinement_mermaid": "not_used",
+                    },
+                ),
+                "rerun_plan": {
+                    "rerun_plan_version": "1.0.0",
+                    "status": "fallback",
+                    "plan_item_count": 0,
+                    "plan_items": [],
+                },
+                "rerun_execution_preview": {
+                    "rerun_execution_preview_version": "1.0.0",
+                    "status": "fallback",
+                    "planned_steps": 0,
+                    "previewed_steps": 0,
+                    "executed_steps": [],
+                },
+                "memory_maps": result.hir.memory_maps,
+            }
+        ).model_dump()
+
         markdown_payload = self.generate_markdown(result)
         mermaid_payload = {
             "architecture": self.generate_mermaid_architecture(result),
@@ -45,53 +195,99 @@ class OutputGenerator:
             "data_flow": self.generate_mermaid_data_flow(result),
             "knowledge_graph": self.generate_mermaid_knowledge_graph(result),
         }
-
-        markdown_payload, markdown_refinement = self.output_refinement_engine.refine_markdown(markdown_payload, run_metadata=run_metadata)
-        mermaid_payload, mermaid_refinement = self.output_refinement_engine.refine_mermaid(mermaid_payload, run_metadata=run_metadata)
-        hybrid_observability = build_hybrid_observability(
-            run_metadata,
-            stage_statuses={
-                "discovery": str(discovery_payload.get("llm_status", "unknown")),
-                "worker": str(worker_payload.get("status", "unknown")),
-                "relationship": str(relationship_resolution_payload.get("status", "unknown")),
-                "validator": str(validator_review_payload.get("status", "unknown")),
-                "refinement_markdown": str(markdown_refinement.get("status", "unknown")),
-                "refinement_mermaid": str(mermaid_refinement.get("status", "unknown")),
-            },
-        )
-        json_payload = self.generate_json(
-            result,
-            discovery_summary=discovery_payload,
-            quality_validation=quality_validation_payload,
-            rerun_plan=rerun_plan_payload,
-            rerun_execution_preview=rerun_execution_preview_payload,
-            knowledge_graph=graph_payload,
-            worker_summary=worker_payload,
-            relationship_resolution=relationship_resolution_payload,
-            validator_review=validator_review_payload,
-            hybrid_observability=hybrid_observability,
-        )
-        self._sync_run_metadata(result, run_metadata)
-
         return {
             "json": json_payload,
             "markdown": markdown_payload,
             "mermaid": mermaid_payload,
-            "knowledge_graph": graph_payload,
-            "discovery": discovery_payload,
-            "worker_summary": worker_payload,
-            "relationship_resolution": relationship_resolution_payload,
-            "quality_validation": quality_validation_payload,
-            "validator_review": validator_review_payload,
-            "rerun_plan": rerun_plan_payload,
-            "rerun_execution_preview": rerun_execution_preview_payload,
-            "output_refinement": {
-                "markdown": markdown_refinement,
-                "mermaid": mermaid_refinement,
+            "knowledge_graph": {
+                "graph_version": "1.0.0",
+                "node_count": 0,
+                "edge_count": 0,
+                "nodes": [],
+                "edges": [],
             },
-            "hybrid_observability": hybrid_observability,
+            "discovery": {"status": "fallback", "error": error},
+            "worker_summary": {"status": "fallback", "error": error, "modules": []},
+            "relationship_resolution": {"status": "fallback", "error": error, "resolved_relationships": []},
+            "quality_validation": {
+                "validation_version": "1.0.0",
+                "status": "degraded",
+                "confidence_score": 0.0,
+                "issue_count": 0,
+                "severity_counts": {},
+                "issues": [],
+                "rerun_candidates": [],
+            },
+            "validator_review": {
+                "validator_agent_version": "1.0.0",
+                "status": "fallback",
+                "error": error,
+                "review": {
+                    "verdict": "fallback",
+                    "summary": "Artifact generation degraded due to an internal stage error.",
+                    "high_priority_actions": [],
+                },
+            },
+            "rerun_plan": {
+                "rerun_plan_version": "1.0.0",
+                "status": "fallback",
+                "plan_item_count": 0,
+                "plan_items": [],
+            },
+            "rerun_execution_preview": {
+                "rerun_execution_preview_version": "1.0.0",
+                "status": "fallback",
+                "planned_steps": 0,
+                "previewed_steps": 0,
+                "executed_steps": [],
+            },
+            "output_refinement": {
+                "markdown": {"status": "not_used"},
+                "mermaid": {"status": "not_used"},
+            },
+            "hybrid_observability": build_hybrid_observability(
+                safe_run_metadata,
+                stage_statuses={
+                    "discovery": "fallback",
+                    "worker": "fallback",
+                    "relationship": "fallback",
+                    "validator": "fallback",
+                    "refinement_markdown": "not_used",
+                    "refinement_mermaid": "not_used",
+                },
+            ),
             "validation_report": self.generate_validation_report(json_payload, markdown_payload, mermaid_payload),
         }
+
+    def _normalize_run_metadata(self, run_metadata: dict[str, Any]) -> dict[str, Any]:
+        normalized = dict(run_metadata or {})
+        if not normalized.get("run_id"):
+            normalized["run_id"] = str(uuid4())
+        if not normalized.get("compiled_at"):
+            normalized["compiled_at"] = datetime.now(timezone.utc).isoformat()
+        if not normalized.get("parser_pack_version"):
+            normalized["parser_pack_version"] = "1.0.0"
+        if not normalized.get("rule_pack_version"):
+            normalized["rule_pack_version"] = "1.0.0"
+        if not normalized.get("runtime_mode"):
+            normalized["runtime_mode"] = "deterministic"
+        if not normalized.get("llm_provider"):
+            normalized["llm_provider"] = "copilot_cli"
+        normalized["llm_provider_enabled"] = bool(normalized.get("llm_provider_enabled", False))
+        if not normalized.get("llm_model"):
+            normalized["llm_model"] = "unknown"
+        if not normalized.get("llm_copilot_cli_command"):
+            normalized["llm_copilot_cli_command"] = "N/A"
+        normalized["llm_timeout_seconds"] = int(normalized.get("llm_timeout_seconds", 0) or 0)
+        normalized["llm_max_retries"] = int(normalized.get("llm_max_retries", 0) or 0)
+        normalized["llm_force_deterministic"] = bool(normalized.get("llm_force_deterministic", False))
+        if not isinstance(normalized.get("llm_stage_flags"), dict):
+            normalized["llm_stage_flags"] = {}
+        if not isinstance(normalized.get("stage_timings_ms"), dict):
+            normalized["stage_timings_ms"] = {}
+        if not isinstance(normalized.get("llm_calls"), list):
+            normalized["llm_calls"] = []
+        return normalized
 
     def generate_validation_report(self, json_payload: dict[str, Any], markdown_payload: str, mermaid_payload: dict[str, str]) -> dict[str, Any]:
         checks = {
@@ -122,7 +318,7 @@ class OutputGenerator:
             "mermaid_has_architecture": "flowchart TD" in mermaid_payload.get("architecture", ""),
             "mermaid_has_dependency": "graph LR" in mermaid_payload.get("dependency", ""),
             "mermaid_has_data_flow": "flowchart LR" in mermaid_payload.get("data_flow", ""),
-            "mermaid_has_knowledge_graph": "graph TD" in mermaid_payload.get("knowledge_graph", ""),
+            "mermaid_has_knowledge_graph": "flowchart TD" in mermaid_payload.get("knowledge_graph", ""),
         }
         return {
             "status": "pass" if all(checks.values()) else "fail",
@@ -190,6 +386,20 @@ class OutputGenerator:
 
         # Capture latest run metadata after any LLM-enabled stage side effects.
         run_metadata = hir.run_metadata.model_dump() if hasattr(hir.run_metadata, "model_dump") else run_metadata
+        
+        # Fill in default values for empty run_metadata fields to satisfy validation
+        if not run_metadata.get("run_id"):
+            run_metadata["run_id"] = str(uuid4())
+        if not run_metadata.get("compiled_at"):
+            run_metadata["compiled_at"] = datetime.now(timezone.utc).isoformat()
+        if not run_metadata.get("parser_pack_version"):
+            run_metadata["parser_pack_version"] = "1.0.0"
+        if not run_metadata.get("rule_pack_version"):
+            run_metadata["rule_pack_version"] = "1.0.0"
+        if not run_metadata.get("llm_model"):
+            run_metadata["llm_model"] = "unknown"
+        if not run_metadata.get("llm_copilot_cli_command"):
+            run_metadata["llm_copilot_cli_command"] = "N/A"
 
         payload = {
             "hir_version": compiler_metadata.get("hir_schema_version", HIR_SCHEMA_VERSION),
@@ -398,26 +608,265 @@ class OutputGenerator:
         }
 
     def generate_mermaid_knowledge_graph(self, result: CompilationResult) -> str:
-        lines = ["graph TD"]
-        if not result.hir.entities:
-            lines.append('  empty["No entities detected"]')
+        lines = ["flowchart TD"]
+        
+        # If no structure nodes, fall back to entity-relationship model
+        if not result.structure.nodes:
+            if not result.hir.entities:
+                lines.append('  empty["No entities detected"]')
+                return "\n".join(lines)
+
+            for entity in sorted(result.hir.entities, key=lambda item: item.canonical_name):
+                node_id = self._safe_node_id(entity.id)
+                node_label = f"{entity.name} ({entity.entity_type})"
+                lines.append(f'  {node_id}["{self._escape_label(node_label)}"]')
+
+            if not result.hir.relationships:
+                lines.append('  info["No relationships detected"]')
+                return "\n".join(lines)
+
+            for relationship in sorted(result.hir.relationships, key=lambda item: (item.source_entity_id, item.target_entity_id, item.relation_type)):
+                source_id = self._safe_node_id(relationship.source_entity_id)
+                target_id = self._safe_node_id(relationship.target_entity_id)
+                relation_label = self._escape_label(relationship.relation_type)
+                lines.append(f"  {source_id} -- {relation_label} --> {target_id}")
             return "\n".join(lines)
-
-        for entity in sorted(result.hir.entities, key=lambda item: item.canonical_name):
-            node_id = self._safe_node_id(entity.id)
-            node_label = f"{entity.name} ({entity.entity_type})"
-            lines.append(f'  {node_id}["{self._escape_label(node_label)}"]')
-
-        if not result.hir.relationships:
-            lines.append('  info["No relationships detected"]')
+        
+        # Build semantic concept tree from document structure
+        semantic_tree = self._build_concept_tree(result.structure.nodes)
+        
+        if not semantic_tree:
+            lines.append('  empty["No semantic structure detected"]')
             return "\n".join(lines)
-
-        for relationship in sorted(result.hir.relationships, key=lambda item: (item.source_entity_id, item.target_entity_id, item.relation_type)):
-            source_id = self._safe_node_id(relationship.source_entity_id)
-            target_id = self._safe_node_id(relationship.target_entity_id)
-            relation_label = self._escape_label(relationship.relation_type)
-            lines.append(f"  {source_id} -- {relation_label} --> {target_id}")
+        
+        # Generate Mermaid nodes and edges from semantic tree
+        for node_id, concept_data in semantic_tree.items():
+            label = concept_data.get("label", "Unknown")
+            lines.append(f'  {node_id}["{self._escape_label(label)}"]')
+        
+        # Create edges for parent-child relationships
+        for node_id, concept_data in semantic_tree.items():
+            parent_id = concept_data.get("parent_id")
+            if parent_id and parent_id in semantic_tree:
+                lines.append(f"  {parent_id} --> {node_id}")
+        
+        if not lines[1:]:
+            lines.append('  empty["No concepts detected"]')
+        
         return "\n".join(lines)
+    
+    def _build_concept_tree(self, raw_nodes: list[StructureNode]) -> dict[str, dict]:
+        """Build a semantic concept tree from document structure."""
+        # Step 1: Filter noise and extract semantic nodes
+        semantic_nodes = self._extract_semantic_nodes(raw_nodes)
+        
+        if not semantic_nodes:
+            return {}
+        
+        # Step 2: Build hierarchical structure
+        hierarchy = self._build_hierarchy(semantic_nodes, raw_nodes)
+        
+        # Step 3: Detect and apply semantic patterns
+        hierarchy = self._apply_semantic_patterns(hierarchy)
+        
+        # Step 4: Collapse duplicates
+        hierarchy = self._collapse_duplicates(hierarchy)
+        
+        return hierarchy
+    
+    def _extract_semantic_nodes(self, raw_nodes: list[StructureNode]) -> list[dict]:
+        """Extract semantic nodes, filtering noise and normalizing labels."""
+        semantic_nodes = []
+        seen_concepts = set()
+        
+        for node in raw_nodes:
+            # Skip noise nodes
+            if self._is_noise_node(node):
+                continue
+            
+            # Normalize label
+            normalized_label = self._normalize_label(node.title)
+            
+            # Skip if label is empty after normalization
+            if not normalized_label or len(normalized_label) < 2:
+                continue
+            
+            # Skip duplicates
+            label_lower = normalized_label.lower()
+            if label_lower in seen_concepts:
+                continue
+            
+            seen_concepts.add(label_lower)
+            
+            semantic_nodes.append({
+                "id": node.id,
+                "original_id": node.id,
+                "label": normalized_label,
+                "level": node.level,
+                "parent_id": node.parent_id,
+                "page_start": node.page_start,
+                "page_end": node.page_end,
+            })
+        
+        return semantic_nodes
+    
+    def _build_hierarchy(self, semantic_nodes: list[dict], raw_nodes: list[StructureNode]) -> dict[str, dict]:
+        """Build hierarchical structure from semantic nodes."""
+        # Create mapping of semantic node IDs
+        id_map = {node["id"]: node for node in semantic_nodes}
+        semantic_ids = set(id_map.keys())
+        raw_map = {node.id: node for node in raw_nodes}
+        
+        hierarchy = {}
+        for node in semantic_nodes:
+            # Find parent in semantic nodes
+            parent_id = node.get("parent_id")
+            while parent_id and parent_id not in semantic_ids:
+                # Find next parent in raw hierarchy
+                if parent_id in raw_map:
+                    parent_id = raw_map[parent_id].parent_id
+                else:
+                    parent_id = None
+                    break
+            
+            hierarchy[node["id"]] = {
+                "label": node["label"],
+                "parent_id": parent_id,
+                "level": node["level"],
+                "type": "concept",
+            }
+        
+        return hierarchy
+    
+    def _apply_semantic_patterns(self, hierarchy: dict[str, dict]) -> dict[str, dict]:
+        """Detect and apply semantic relationship patterns."""
+        # Patterns that indicate parent-child relationships:
+        # - "consists of", "includes", "contains"
+        # - "types of", "kinds of", "classes of"
+        # - "examples of", "such as"
+        
+        relationship_patterns = [
+            (r"(?:consists|made)\s+of", "contains"),
+            (r"includes?", "includes"),
+            (r"contains?", "contains"),
+            (r"types?\s+of", "category"),
+            (r"kinds?\s+of", "category"),
+            (r"classes?\s+of", "category"),
+            (r"examples?\s+of", "examples"),
+            (r"such\s+as", "examples"),
+            (r"variants?\s+of", "variants"),
+            (r"(?:is|are)\s+(?:a|an)\s+type\s+of", "is_type_of"),
+        ]
+        
+        for node_id, concept_data in hierarchy.items():
+            label_lower = concept_data["label"].lower()
+            
+            # Check if this label indicates a relationship
+            for pattern, rel_type in relationship_patterns:
+                if re.search(pattern, label_lower):
+                    concept_data["relationship_type"] = rel_type
+                    break
+        
+        return hierarchy
+    
+    def _collapse_duplicates(self, hierarchy: dict[str, dict]) -> dict[str, dict]:
+        """Collapse duplicate or near-duplicate concepts."""
+        # Group by normalized label similarity
+        cleaned = {}
+        seen_normalized = {}
+        
+        for node_id, concept_data in hierarchy.items():
+            label = concept_data["label"]
+            # Normalize for comparison (lowercase, remove articles)
+            normalized = re.sub(r"\b(the|a|an)\b", "", label.lower()).strip()
+            normalized = re.sub(r"\s+", " ", normalized)
+            
+            if normalized not in seen_normalized:
+                seen_normalized[normalized] = node_id
+                cleaned[node_id] = concept_data
+            else:
+                # Keep the longer, more descriptive label
+                existing_id = seen_normalized[normalized]
+                if len(label) > len(cleaned[existing_id]["label"]):
+                    del cleaned[existing_id]
+                    cleaned[node_id] = concept_data
+        
+        return cleaned
+    
+    @staticmethod
+    def _is_noise_node(node: StructureNode) -> bool:
+        """Filter out noise: page numbers, fragments, repeated text, artifacts."""
+        title_lower = node.title.lower().strip()
+        
+        # Skip page numbers and page references
+        if title_lower.isdigit() or len(title_lower) < 2:
+            return True
+        
+        # Skip common artifacts and fragments using regex patterns
+        noise_patterns = [
+            r"^page\s+\d+",           # "Page 5"
+            r"^p\.\s*\d+",            # "p. 123"
+            r"^figure\s+\d+",         # "Figure 1", "Figure 2: ..."
+            r"^fig\.\s*\d+",          # "Fig. 1"
+            r"^table\s+\d+",          # "Table 1"
+            r"^tbl\.\s*\d+",          # "Tbl. 1"
+            r"^image\s+\d+",          # "Image 1"
+            r"^img\.\s*\d+",          # "Img. 1"
+            r"^continued",            # "continued"
+            r"^continued from",       # "continued from page"
+            r"^see page",             # "see page X"
+            r"^reference",            # "reference"
+            r"^note:",                # "Note:"
+            r"^example:",             # "Example:"
+            r"^definition:",          # "Definition:"
+            r"^caption",              # "Caption"
+            r"^source:",              # "Source:"
+        ]
+        
+        for pattern in noise_patterns:
+            if re.match(pattern, title_lower, re.IGNORECASE):
+                return True
+        
+        # Skip very short titles that are likely fragments
+        if len(title_lower) < 3 and node.level > 2:
+            return True
+        
+        return False
+    
+    @staticmethod
+    def _normalize_label(title: str) -> str:
+        """Convert raw title to concise, semantic label."""
+        title = title.strip()
+        
+        # Remove common prefixes that add no semantic value
+        prefixes_to_remove = [
+            "^Chapter \\d+[:\\-]* *",
+            "^Section \\d+[:\\-]* *",
+            "^Part \\d+[:\\-]* *",
+            "^\\d+[.)] *",
+        ]
+        
+        for pattern in prefixes_to_remove:
+            title = re.sub(pattern, "", title, flags=re.IGNORECASE)
+        
+        # Remove trailing metadata like "(Page X)" or "(continued)"
+        title = re.sub(r"\s*\(.*page.*\)\s*$", "", title, flags=re.IGNORECASE)
+        title = re.sub(r"\s*\(continued\)\s*$", "", title, flags=re.IGNORECASE)
+        
+        # Truncate overly long titles to key concepts
+        if len(title) > 60:
+            # Take first meaningful phrase
+            parts = title.split(" – ")
+            if len(parts) > 1:
+                title = parts[0]
+            else:
+                # Take first clause
+                parts = title.split(" - ")
+                if len(parts) > 1:
+                    title = parts[0]
+        
+        return title.strip()
+    
 
     def generate_discovery_summary(self, result: CompilationResult, run_metadata: dict[str, Any] | None = None) -> dict[str, Any]:
         run_metadata = run_metadata if run_metadata is not None else self._run_metadata_dict(result)
